@@ -53,7 +53,7 @@
 
 ```sh
 wget -O /tmp/lanlog.run \
-  https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-1.2.0.run
+  https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-1.2.1.run
 sh /tmp/lanlog.run
 ```
 
@@ -73,10 +73,10 @@ sh /tmp/lanlog.run
 
 ```sh
 # OpenWrt 24.10 及更早（opkg）
-opkg install lanlog_1.2.0_all.ipk luci-app-lanlog_1.2.0_all.ipk
+opkg install lanlog_1.2.1_all.ipk luci-app-lanlog_1.2.1_all.ipk
 
 # OpenWrt 25.12+（apk-tools 3，未签名包需 --allow-untrusted）
-apk add --allow-untrusted lanlog-1.2.0-r1.apk luci-app-lanlog-1.2.0-r1.apk
+apk add --allow-untrusted lanlog-1.2.1-r1.apk luci-app-lanlog-1.2.1-r1.apk
 ```
 
 | 包 | 内容 | 依赖 |
