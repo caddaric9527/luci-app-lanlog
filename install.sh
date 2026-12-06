@@ -6,7 +6,9 @@
 #   sh install.sh                 # 默认端口 8765
 #   sh install.sh --port 9000     # 指定端口
 #   sh install.sh --mock          # 演示数据模式
-#   sh install.sh --auth admin:pass   # 开启 HTTP Basic 认证
+#   sh install.sh --auth admin:pass   # 指定 HTTP Basic 认证的账号密码
+#   sh install.sh --no-auth           # 不设密码（局域网内任何人都能看记录）
+# 默认行为：首次安装自动生成 16 位随机密码并打印一次，已设过则保持不变
 set -e
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
@@ -17,6 +19,15 @@ PORT=8765
 MOCK=0
 AUTH_USER=""
 AUTH_PASS=""
+# auto = 默认（没设过密码就随机生成）；given = --auth 指定；none = --no-auth
+AUTH_MODE=auto
+FRESH_PASS=0
+
+# 生成随机字母数字串。/dev/urandom、tr、head 在 busybox 里都有
+rand_str() {
+	_rlen="${1:-24}"
+	LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom 2>/dev/null | head -c "$_rlen"
+}
 
 # ---------- Python 运行环境 ----------
 LOG=/tmp/lanlog-install.log
@@ -113,7 +124,8 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 		--port) PORT="$2"; shift 2 ;;
 		--mock) MOCK=1; shift ;;
-		--auth) AUTH_USER="${2%%:*}"; AUTH_PASS="${2#*:}"; shift 2 ;;
+		--auth) AUTH_USER="${2%%:*}"; AUTH_PASS="${2#*:}"; AUTH_MODE=given; shift 2 ;;
+		--no-auth) AUTH_MODE=none; shift ;;
 		-h|--help) sed -n '5,9p' "$0"; exit 0 ;;
 		*) echo "未知参数：$1"; exit 1 ;;
 	esac
@@ -200,10 +212,37 @@ fi
 uci set lanlog.main.mock="$MOCK"
 # 记下实际解释器路径，避免 python3 不在 /usr/bin 时服务起不来
 uci set lanlog.main.python="$PY"
-if [ -n "$AUTH_USER" ]; then
-	uci set lanlog.main.user="$AUTH_USER"
-	uci set lanlog.main.password="$AUTH_PASS"
+
+# 认证：默认开着，且密码是随机的。
+# 局域网里谁都能打开这个页面看到全家的设备与上网时段，这是默认配置下的真实风险；
+# 代价只是首次访问输一次密码，浏览器会记住。
+if [ "$AUTH_MODE" = "auto" ]; then
+	_cur_u="$(uci -q get lanlog.main.user 2>/dev/null || true)"
+	_cur_p="$(uci -q get lanlog.main.password 2>/dev/null || true)"
+	if [ -n "$_cur_u" ] && [ -n "$_cur_p" ]; then
+		AUTH_USER="$_cur_u"
+		AUTH_PASS=""
+		echo "==> 已存在认证配置，保持不变（用户名 ${_cur_u}）"
+	else
+		AUTH_USER=admin
+		AUTH_PASS="$(rand_str 16)"
+		FRESH_PASS=1
+	fi
 fi
+if [ "$AUTH_MODE" = "none" ]; then
+	AUTH_USER=""
+	AUTH_PASS=""
+fi
+uci set lanlog.main.user="$AUTH_USER"
+uci set lanlog.main.password="$AUTH_PASS"
+
+# 只读令牌：LuCI「状态 → 设备记录」靠它跨源取数据（仅放行 GET）。
+# 令牌只存在 uci 里，能读 uci 的只有登录 LuCI 的人，权限面没有扩大。
+TOKEN="$(uci -q get lanlog.main.token 2>/dev/null || true)"
+if [ -z "$TOKEN" ]; then
+	TOKEN="$(rand_str 24)"
+fi
+uci set lanlog.main.token="$TOKEN"
 uci commit lanlog
 
 mkdir -p /etc/lanlog
@@ -372,9 +411,13 @@ case "$HEALTH" in
 esac
 
 AUTH_NOTE="未开启 —— 局域网内任何人都能打开这个页面"
+PASS_NOTE=""
 _u="$(uci -q get lanlog.main.user 2>/dev/null || true)"
 if [ -n "$_u" ]; then
 	AUTH_NOTE="已开启，用户名 ${_u}"
+	if [ "$FRESH_PASS" = "1" ]; then
+		PASS_NOTE="（本次生成的密码：${AUTH_PASS} —— 只显示这一次）"
+	fi
 fi
 
 cat <<EOF
@@ -382,7 +425,9 @@ cat <<EOF
 ============================================
  lanlog 安装完成
  访问地址 : http://${LANIP}:${PORT}
- 认证     : ${AUTH_NOTE}
+ 认证     : ${AUTH_NOTE} ${PASS_NOTE}
+ 改密码   : uci set lanlog.main.password=新密码 && uci commit lanlog && /etc/init.d/lanlog restart
+ 免密码   : uci set lanlog.main.user=''; uci set lanlog.main.password=''; uci commit lanlog && /etc/init.d/lanlog restart
  Python   : ${PY}
  数据库   : /etc/lanlog/lanlog.db
  配置文件 : ${CONF}

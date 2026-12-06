@@ -22,12 +22,15 @@ lanlog - iStoreOS / OpenWrt 设备连接与断开时间记录
   LANLOG_OFFLINE_GRACE 离线判定宽限（秒），默认 60
   LANLOG_SESSION_RETENTION 会话保留（天），默认 90
   LANLOG_USER / LANLOG_PASS  HTTP Basic 认证（可选）
+  LANLOG_TOKEN          只读令牌：?t=<token> 可读数据（LuCI 状态页用），
+                        不能用于 POST，校验失败仍回落到 Basic
   LANLOG_MOCK=1        模拟数据源，用于本地调试
 """
 
 import base64
 import errno
 import glob
+import hmac
 import json
 import os
 import re
@@ -43,7 +46,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
 
-VERSION = "1.0.3"
+VERSION = "1.1.0"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 
@@ -65,6 +68,12 @@ SESSION_RETENTION_D = env_int("LANLOG_SESSION_RETENTION", 90)
 MOCK = os.environ.get("LANLOG_MOCK", "") == "1"
 AUTH_USER = os.environ.get("LANLOG_USER", "")
 AUTH_PASS = os.environ.get("LANLOG_PASS", "")
+# 只读令牌：给 LuCI 状态页用。页面跑在 http://<路由器>/ 上，去取
+# http://<路由器>:8765/ 的数据属于跨源请求，浏览器不会带上 Basic 凭据，
+# 又没有 LuCI 的会话 cookie 可用，所以用一个只存在路由器 uci 里的
+# 令牌替代：能读 uci 的只有登录 LuCI 的人，权限面没有扩大。
+# 令牌仅放行 GET，改数据仍必须 Basic。
+AUTH_TOKEN = os.environ.get("LANLOG_TOKEN", "")
 
 MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
 RE_STATION = re.compile(r"^Station\s+([0-9a-fA-F:]{17})")
@@ -467,6 +476,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        # 令牌走查询串，别让它透过 Referer 漏到别处
+        self.send_header("Referrer-Policy", "no-referrer")
+        if getattr(self, "_via_token", False):
+            # LuCI 状态页是跨源 fetch（:80 → :8765），必须显式放行
+            self.send_header("Access-Control-Allow-Origin", "*")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -478,7 +492,25 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, obj, code=200):
         self._send(code, json.dumps(obj, ensure_ascii=False, default=float))
 
-    def _auth_ok(self):
+    def _token_ok(self):
+        if not AUTH_TOKEN:
+            return False
+        try:
+            t = (parse_qs(urlparse(self.path).query).get("t") or [""])[0]
+        except Exception:
+            return False
+        if not t:
+            return False
+        try:
+            return hmac.compare_digest(t, AUTH_TOKEN)
+        except TypeError:
+            return False
+
+    def _auth_ok(self, allow_token=True):
+        self._via_token = False
+        if allow_token and self._token_ok():
+            self._via_token = True
+            return True
         if not AUTH_USER:
             return True
         hdr = self.headers.get("Authorization", "")
@@ -493,6 +525,13 @@ class Handler(BaseHTTPRequestHandler):
     def _deny(self):
         self._send(401, json.dumps({"error": "unauthorized"}),
                    extra={"WWW-Authenticate": 'Basic realm="lanlog"'})
+
+    def do_OPTIONS(self):
+        # 预检请求不带凭据，直接放行 OPTIONS 本身，真正的关卡在 GET / POST
+        self._via_token = True
+        self._send(204, b"", "text/plain",
+                   extra={"Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+                          "Access-Control-Allow-Headers": "Authorization, Content-Type"})
 
     # ---- 路由
     def do_GET(self):
@@ -510,7 +549,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": str(e)}, 500)
 
     def do_POST(self):
-        if not self._auth_ok():
+        # 令牌只读：写操作必须 Basic
+        if not self._auth_ok(allow_token=False):
             return self._deny()
         u = urlparse(self.path)
         q = parse_qs(u.query)

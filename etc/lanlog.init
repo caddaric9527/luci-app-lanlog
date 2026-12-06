@@ -14,7 +14,7 @@ PYTHON=/usr/bin/python3
 start_service() {
 	config_load lanlog
 
-	local enabled port host lan interval grace user passwd mock pybin
+	local enabled port host lan interval grace user passwd token mock pybin
 	config_get_bool enabled main enabled 1
 	if [ "$enabled" != "1" ]; then
 		logger -t lanlog "已禁用，跳过启动"
@@ -28,6 +28,7 @@ start_service() {
 	config_get grace       main offline_grace 60
 	config_get user        main user          ""
 	config_get passwd      main password      ""
+	config_get token       main token         ""
 	config_get mock        main mock          0
 	config_get pybin       main python        "$PYTHON"
 
@@ -60,6 +61,10 @@ start_service() {
 	fi
 	if [ -n "$user" ]; then
 		_env="$_env LANLOG_USER=$user LANLOG_PASS=$passwd"
+	fi
+	# 只读令牌：LuCI 状态页跨源取数据时用它，仅放行 GET
+	if [ -n "$token" ]; then
+		_env="$_env LANLOG_TOKEN=$token"
 	fi
 	# shellcheck disable=SC2086
 	procd_set_param env $_env

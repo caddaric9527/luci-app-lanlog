@@ -62,13 +62,15 @@
 
 三种方式任选，装完都能直接访问 Web 界面；装了 LuCI 的机器还会在 **状态 → 设备记录** 多一个入口。
 
+> 首次安装会**自动开启访问认证并生成随机密码**，密码在安装输出里打印一次（用户 `admin`）。查看：`uci get lanlog.main.password`；不想要密码加 `--no-auth`。
+
 ### 单文件安装包 `.run`（推荐）
 
 自动识别 `opkg` / `apk`，装依赖、注册服务、加 LuCI 菜单一步到位：
 
 ```sh
 wget -O /tmp/lanlog.run \
-  https://github.com/caddaric9527/lanlog/releases/latest/download/lanlog-1.0.3.run
+  https://github.com/caddaric9527/lanlog/releases/latest/download/lanlog-1.1.0.run
 sh /tmp/lanlog.run
 ```
 
@@ -76,6 +78,7 @@ sh /tmp/lanlog.run
 |---|---|
 | `--port 9000` | 指定 Web 端口 |
 | `--no-luci` | 只装后端，不加 LuCI 入口 |
+| `--no-auth` | 不设密码（局域网内任何人都能看记录） |
 | `--files` | 跳过包管理器，直接覆盖文件安装 |
 
 包管理器装不上（源不可达、依赖解析失败）会自动退回文件覆盖模式，不会留下半装状态。
@@ -86,10 +89,10 @@ sh /tmp/lanlog.run
 
 ```sh
 # OpenWrt 24.10 及更早（opkg）
-opkg install lanlog_1.0.3_all.ipk luci-app-lanlog_1.0.3_all.ipk
+opkg install lanlog_1.1.0_all.ipk luci-app-lanlog_1.1.0_all.ipk
 
 # OpenWrt 25.12+（apk-tools 3，未签名包需 --allow-untrusted）
-apk add --allow-untrusted lanlog-1.0.3-r1.apk luci-app-lanlog-1.0.3-r1.apk
+apk add --allow-untrusted lanlog-1.1.0-r1.apk luci-app-lanlog-1.1.0-r1.apk
 ```
 
 | 包 | 内容 | 依赖 |
@@ -150,10 +153,12 @@ sh install.sh
 
 ### LuCI 入口
 
-装了 `luci-app-lanlog` 后，LuCI 的 **状态 → 设备记录** 会内嵌完整界面（iframe 指向本机 8765 端口，端口值实时读 UCI）。
+装了 `luci-app-lanlog` 后，LuCI 的 **状态 → 设备记录** 会直接用表格列出概览、设备清单和最近连接事件 —— 纯文字渲染，不是 iframe 内嵌，所以登录 LuCI 后点开就能看，不会再弹一次密码框。
 
-- 改了 `lanlog.main.port` 入口会跟着变，不用改 LuCI 文件
-- LuCI 走 HTTPS 时浏览器会拦截内嵌的 http 内容，页面会提示直接访问 8765
+- 取数走 lanlog 的 HTTP 接口，凭据是 UCI 里的只读令牌 `lanlog.main.token`（自动生成，只放行 GET）
+- 页面每 10 秒自动刷新；端口值实时读 UCI，改 `lanlog.main.port` 不用动 LuCI 文件
+- 改名、删除设备这类写操作仍要去独立页面：页面底部有「在新窗口打开完整界面」链接
+- LuCI 走 HTTPS 时浏览器不允许页面读 http 接口，页面会提示改用 http 或直接开独立页面
 - 不装 LuCI 包不影响任何功能，Web 界面照常独立使用
 
 ### 卸载
@@ -199,8 +204,9 @@ sh uninstall.sh -p     # 连数据一起删除
 | `lanlog.main.lan` | `br-lan` | LAN 网桥名（iStoreOS 默认 `br-lan`） |
 | `lanlog.main.interval` | `10` | 采集周期（秒），最小 3 |
 | `lanlog.main.offline_grace` | `60` | 离线判定宽限（秒），避免漫游抖动误判 |
-| `lanlog.main.user` | 空 | HTTP Basic 用户名，**留空则不启用认证，局域网内任何人都能看** |
-| `lanlog.main.password` | 空 | HTTP Basic 密码；不要含空格（服务脚本按空格分词） |
+| `lanlog.main.user` | `admin` | HTTP Basic 用户名；**首次安装自动生成随机密码**，留空则关闭认证 |
+| `lanlog.main.password` | 随机 | HTTP Basic 密码；不要含空格（服务脚本按空格分词）。查看：`uci get lanlog.main.password` |
+| `lanlog.main.token` | 随机 | 只读令牌，供 LuCI 状态页取数（仅 GET）；留空则状态页无法取数据 |
 | `lanlog.main.mock` | `0` | `1` = 使用模拟数据（调试用） |
 | `lanlog.main.python` | `/usr/bin/python3` | 解释器路径，由 `install.sh` 写入；失效时回退到 PATH 中的 `python3` |
 
@@ -223,9 +229,18 @@ sqlite3 /etc/lanlog/lanlog.db '.tables' # 直接看库（需装 sqlite3-cli）
 
 ## 隐私与访问控制
 
-默认监听 `0.0.0.0:8765` 且不启用认证 —— **同一局域网内的任何设备，只要知道地址就能看到全部设备名单、上下线时间和在线时长**。路由器常常是全家共用，这个默认值并不安全，下面三种办法按需要选一种。
+记录的是「谁在什么时间连上网、在线多久」——设备名单加作息规律，等于把全家的生活节奏摊开。所以**首装会自动开启 Basic 认证并生成随机密码**，安装结束时会打印一次（`uci get lanlog.main.password` 随时可查）。
 
-### 1. HTTP Basic 认证（日常推荐）
+不想要密码也可以，但那意味着同一局域网内任何设备只要知道地址就能看全部记录：
+
+```sh
+uci set lanlog.main.user=''; uci set lanlog.main.password=''
+uci commit lanlog && /etc/init.d/lanlog restart
+```
+
+注意 Basic 认证走的是 **HTTP 明文**，局域网内能抓包的人可以看到凭据。它挡的是「随手点开看一眼」，挡不住专业嗅探 —— 密码别和别处复用。要更强的隔离，用下面第 2、3 种。
+
+### 1. 改密码
 
 ```sh
 uci set lanlog.main.user='admin'
@@ -234,8 +249,6 @@ uci commit lanlog && /etc/init.d/lanlog restart
 ```
 
 浏览器首次访问会弹登录框，之后自动带凭据；所有路径都受保护，包括 `/api/`。安装时也能一次设好：`sh install.sh --auth admin:你的密码`。
-
-要注意 Basic 认证走的是 **HTTP 明文**，局域网内能抓包的人可以看到凭据。它挡的是「随手点开看一眼」，挡不住专业嗅探 —— 所以密码别和别处复用。
 
 ### 2. 只监听回环（最严）
 
@@ -251,7 +264,7 @@ ssh -L 8765:127.0.0.1:8765 root@192.168.100.1
 # 然后浏览器打开 http://127.0.0.1:8765
 ```
 
-> 这种模式下 LuCI 的「状态 → 设备记录」内嵌页会空白 —— iframe 里的 `127.0.0.1` 指向你自己的电脑，不是路由器。要么走隧道，要么用第 1 种。
+> 这种模式下 LuCI 的「状态 → 设备记录」会提示连不上 —— 端口只在路由器本机可达，页面在你电脑上跑，够不到。要么走隧道，要么用第 1 种。
 
 ### 3. 防火墙限制来源
 
@@ -276,6 +289,18 @@ uci commit firewall && /etc/init.d/firewall restart
 # 不带凭据应当 401，带凭据 200
 curl -s -o /dev/null -w '%{http_code}\n' http://192.168.100.1:8765/
 curl -s -o /dev/null -w '%{http_code}\n' -u admin:你的密码 http://192.168.100.1:8765/
+
+# 只读令牌：能读、不能写
+T="$(uci get lanlog.main.token)"
+curl -s -o /dev/null -w '%{http_code}\n' "http://192.168.100.1:8765/api/summary?t=$T"                     # 200
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "http://192.168.100.1:8765/api/alias?t=$T" -d '{}'        # 401
+```
+
+令牌只存在 UCI 里，能读它的只有登录 LuCI 的人（ACL 只授权读 `lanlog` 配置），所以「LuCI 里能看」= 「有令牌」。怀疑泄漏就换一个：
+
+```sh
+uci set lanlog.main.token="$(tr -dc A-Za-z0-9 < /dev/urandom | head -c 24)"
+uci commit lanlog && /etc/init.d/lanlog restart
 ```
 
 ## HTTP API
@@ -323,6 +348,8 @@ curl -s -o /dev/null -w '%{http_code}\n' -u admin:你的密码 http://192.168.10
 | `in a crash loop` + `LookupError: unknown encoding: idna` | 精简 Python 缺 `encodings.idna` | 用最新版（已绕开） |
 | `in a crash loop` + `Errno 98` | 端口被别的进程占用 | 杀掉占用者或换端口 |
 | 页面打不开、进程却在 | 解释器路径失效 | `uci set lanlog.main.python=...` |
+| LuCI 状态页显示「缺少只读令牌」 | 从 1.0.3 及更早升级上来，`lanlog.main.token` 还是空的 | `uci set lanlog.main.token="$(tr -dc A-Za-z0-9 < /dev/urandom \| head -c 24)"` 后 `uci commit lanlog && /etc/init.d/lanlog restart` |
+| LuCI 状态页显示「令牌不被接受（401）」 | 令牌被改过但服务没重启，或浏览器缓存了旧页面 | 重启服务后刷新；仍不行就核对 `uci get lanlog.main.token` |
 
 ### `opkg: not found`
 
@@ -509,6 +536,6 @@ python3 build/verify-ipk.py dist/lanlog_<版本>_all.ipk --name lanlog \
 注意事项：
 
 - 附件名**必须**保持 `lanlog.tar.gz` —— `get.sh` 依赖 `releases/latest/download/lanlog.tar.gz` 这个固定路径。
-- `.run` 文件名带版本号（`lanlog-1.0.3.run`），Release 说明里的下载链接会拼上当前版本，改版时不需要手改。
+- `.run` 文件名带版本号（`lanlog-1.1.0.run`），Release 说明里的下载链接会拼上当前版本，改版时不需要手改。
 - 只想验证构建不发布，可在 Actions 页面手动触发（`workflow_dispatch`），此时跳过版本比对与发布，但仍会走完整的双格式打包与校验。
 - 标签注释即发布说明，写清楚改了什么。

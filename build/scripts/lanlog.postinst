@@ -5,6 +5,32 @@ if [ -z "${IPKG_INSTROOT:-}" ]; then
 	# 兜底：1.0.1 及更早的 apk 包漏了可执行位，装完 /etc/init.d/lanlog 跑不起来。
 	# 从这里升级上来时顺手修正，免得用户面对一个「装好了但没启动」的服务。
 	chmod 755 /etc/init.d/lanlog /usr/lib/lanlog/lanlog.py 2>/dev/null || true
+
+	if command -v uci >/dev/null 2>&1; then
+		_changed=0
+		# 只读令牌：LuCI「状态 → 设备记录」用它跨源取数，缺了就补一个
+		if [ -z "$(uci -q get lanlog.main.token 2>/dev/null)" ]; then
+			uci set lanlog.main.token="$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 24)"
+			_changed=1
+		fi
+		# 首次安装没有密码：生成随机密码，别让局域网裸奔
+		if [ -z "$(uci -q get lanlog.main.user 2>/dev/null)" ]; then
+			_pw="$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)"
+			uci set lanlog.main.user='admin'
+			uci set lanlog.main.password="$_pw"
+			_changed=1
+			echo ""
+			echo "  lanlog: 已开启访问认证，用户名 admin，密码 ${_pw}"
+			echo "  lanlog: 密码只显示这一次，随时可查：uci get lanlog.main.password"
+			echo "  lanlog: 不需要密码则执行："
+			echo "  lanlog:   uci set lanlog.main.user=''; uci set lanlog.main.password=''; uci commit lanlog"
+			echo ""
+		fi
+		if [ "$_changed" = "1" ]; then
+			uci commit lanlog
+		fi
+	fi
+
 	if [ -x /etc/init.d/lanlog ]; then
 		/etc/init.d/lanlog enable >/dev/null 2>&1 || true
 		/etc/init.d/lanlog restart >/dev/null 2>&1 || true

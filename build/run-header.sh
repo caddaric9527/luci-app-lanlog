@@ -20,6 +20,7 @@ usage() {
 
   --port <端口>   指定 Web 端口（默认沿用配置 / 8765）
   --no-luci       不安装 LuCI 入口（只装后端服务）
+  --no-auth       不设访问密码（局域网内任何人都能看记录）
   --files         跳过包管理器，直接覆盖文件安装
   -h, --help      显示本帮助
 EOF
@@ -30,10 +31,12 @@ EOF
 PORT=""
 WANT_LUCI=1
 FILES_ONLY=0
+NO_AUTH=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--port)      [ $# -ge 2 ] || die "--port 需要参数"; PORT="$2"; shift 2 ;;
 	--no-luci)   WANT_LUCI=0; shift ;;
+	--no-auth)   NO_AUTH=1; shift ;;
 	--files)     FILES_ONLY=1; shift ;;
 	-h|--help)   usage; exit 0 ;;
 	*)           die "未知参数：$1（用 -h 看用法）" ;;
@@ -168,6 +171,16 @@ else
 	fi
 fi
 
+# ---- 认证：默认开（安装时生成随机密码），--no-auth 则显式关掉 ----
+if [ "$NO_AUTH" = "1" ]; then
+	uci set lanlog.main.user='' || true
+	uci set lanlog.main.password='' || true
+	uci commit lanlog || true
+	/etc/init.d/lanlog restart >/dev/null 2>&1 || true
+	sleep 1
+	warn "已关闭访问认证 —— 局域网内任何人都能打开这个页面"
+fi
+
 # ---- 收尾 ----
 WEB_PORT="$(uci -q get lanlog.main.port 2>/dev/null || echo 8765)"
 LAN_IP="$(uci -q get network.lan.ipaddr 2>/dev/null || echo '')"
@@ -180,11 +193,11 @@ if [ -n "$LAN_IP" ]; then
 	printf ' 访问地址 : http://%s:%s\n' "$LAN_IP" "$WEB_PORT"
 fi
 if [ "$WANT_LUCI" = "1" ]; then
-	printf ' LuCI入口 : 状态 → 设备记录\n'
+	printf ' LuCI入口 : 状态 → 设备记录（原生表格，只读令牌取数）\n'
 fi
 _u="$(uci -q get lanlog.main.user 2>/dev/null || true)"
 if [ -n "$_u" ]; then
-	printf ' 认证     : 已开启，用户名 %s\n' "$_u"
+	printf ' 认证     : 已开启，用户名 %s（密码：uci get lanlog.main.password）\n' "$_u"
 else
 	printf ' 认证     : 未开启 —— 局域网内任何人都能打开这个页面\n'
 fi
