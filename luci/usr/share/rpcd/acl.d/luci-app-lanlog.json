@@ -1,9 +1,13 @@
 {
 	"luci-app-lanlog": {
-		"description": "Grant access to lanlog status page",
+		"description": "Grant access to the lanlog status page and its password reset",
 		"read": {
 			"uci": [ "lanlog" ]
 		},
-		"write": {}
+		"write": {
+			"file": {
+				"/etc/init.d/lanlog reset_password": [ "exec" ]
+			}
+		}
 	}
 }

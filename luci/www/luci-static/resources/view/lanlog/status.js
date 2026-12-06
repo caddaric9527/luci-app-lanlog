@@ -17,6 +17,7 @@
 'require view';
 'require uci';
 'require poll';
+'require fs';
 
 var REFRESH = 10;
 var EVENT_LIMIT = 15;
@@ -116,9 +117,11 @@ return view.extend({
 				});
 		}
 
-		function showNotice(msg) {
+		function showNotice(msg, kind) {
 			noticeEl.innerHTML = '';
-			noticeEl.appendChild(E('p', { 'class': 'alert-message warning' }, msg));
+			noticeEl.appendChild(E('p', {
+				'class': 'alert-message ' + (kind === 'success' ? 'success' : 'warning')
+			}, msg));
 		}
 
 		function clearNotice() {
@@ -234,24 +237,73 @@ return view.extend({
 		/* 完整界面是另一个端口上的独立服务，凭据存在 uci 里 —— 直接摆出来，
 		 * 省得用户为了看一次还得 SSH 上去 uci get。能进这个页面的人本来就有
 		 * 读 lanlog 配置的权限，显示密码没有扩大权限面。 */
-		var loginEl;
+		var loginEl = E('span', {});
+		var resetBtn = E('button', {
+			'class': 'btn cbi-button cbi-button-action',
+			'style': 'margin-left:.6em;padding:1px 10px;font-size:90%',
+			'click': function(ev) {
+				ev.preventDefault();
+				resetPassword();
+			}
+		}, '重置密码');
 
-		if (user && pass) {
-			loginEl = E('span', {}, [
-				'　账号：',
-				E('code', { 'style': 'user-select:all' }, user + ' / ' + pass)
-			]);
+		function renderLogin() {
+			loginEl.innerHTML = '';
+			loginEl.appendChild(document.createTextNode('　'));
+
+			if (user && pass) {
+				loginEl.appendChild(document.createTextNode('账号：'));
+				loginEl.appendChild(E('code', { 'style': 'user-select:all' }, user + ' / ' + pass));
+			}
+			else if (user) {
+				loginEl.appendChild(document.createTextNode('账号：'));
+				loginEl.appendChild(E('code', { 'style': 'user-select:all' }, user));
+				loginEl.appendChild(document.createTextNode('（未设密码）'));
+			}
+			else {
+				loginEl.appendChild(document.createTextNode('未启用访问认证，局域网内任何人都能打开'));
+			}
+
+			loginEl.appendChild(resetBtn);
 		}
-		else if (user) {
-			loginEl = E('span', {}, [
-				'　账号：',
-				E('code', { 'style': 'user-select:all' }, user),
-				'（未设密码）'
-			]);
+
+		var resetting = false;
+
+		function resetPassword() {
+			if (resetting)
+				return;
+
+			if (!window.confirm('重置访问密码？\n\n会生成新的 16 位随机密码，并立即重启 lanlog 服务。' +
+					'浏览器里记住的旧密码随即失效，需要用页面上显示的新密码重新登录完整界面。'))
+				return;
+
+			resetting = true;
+			resetBtn.disabled = true;
+			resetBtn.textContent = '重置中…';
+
+			/* 密码生成、写 uci、重启服务都在 init 脚本里做；这里只拿回新密码显示。
+			 * ACL 只授权 /etc/init.d/lanlog reset_password 这一条命令。 */
+			fs.exec('/etc/init.d/lanlog', [ 'reset_password' ]).then(function(r) {
+				var out = String((r && r.stdout) || '');
+				var m = out.match(/[A-Za-z0-9]{16}/);
+
+				if ((r && r.code) || !m)
+					throw new Error(((r && r.stderr) || '').trim() || ('退出码 ' + (r && r.code)));
+
+				pass = m[0];
+				user = user || 'admin';
+				renderLogin();
+				showNotice('密码已重置为 ' + pass + '，完整界面需要重新登录。', 'success');
+			}).catch(function(e) {
+				window.alert('重置失败：' + ((e && e.message) || e));
+			}).finally(function() {
+				resetting = false;
+				resetBtn.disabled = false;
+				resetBtn.textContent = '重置密码';
+			});
 		}
-		else {
-			loginEl = E('span', {}, '　未启用访问认证，局域网内任何人都能打开');
-		}
+
+		renderLogin();
 
 		var root = E('div', {}, [
 			noticeEl,

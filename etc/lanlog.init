@@ -80,3 +80,37 @@ start_service() {
 stop_service() {
 	logger -t lanlog "已停止"
 }
+
+# ---------------------------------------------------------------------------
+# 供 LuCI 状态页的「重置密码」按钮调用：
+#   /etc/init.d/lanlog reset_password
+# 生成新的 16 位随机密码，写入 uci 并重启服务，密码打印到 stdout。
+# 函数名不能带连字符（rc.common 直接用 `$action "$@"` 调函数）。
+# 该命令的 exec 权限已单独写进 luci-app-lanlog 的 ACL，只授权这一条。
+# ---------------------------------------------------------------------------
+extra_command "reset_password" "Reset the web password and restart"
+
+reset_password() {
+	local pw cur_user
+
+	cur_user="$(uci -q get lanlog.main.user 2>/dev/null || true)"
+	if [ -z "$cur_user" ]; then
+		cur_user=admin
+	fi
+
+	pw="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)"
+	if [ ${#pw} -ne 16 ]; then
+		echo "生成随机密码失败" >&2
+		return 1
+	fi
+
+	uci -q set lanlog.main.user="$cur_user" || return 1
+	uci -q set lanlog.main.password="$pw" || return 1
+	uci -q commit lanlog || return 1
+
+	# 密码只在进程启动时读进环境变量，不重启不生效
+	/etc/init.d/lanlog restart >/dev/null 2>&1
+
+	logger -t lanlog "访问密码已重置（用户 ${cur_user}）"
+	printf '%s\n' "$pw"
+}
