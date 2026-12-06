@@ -14,15 +14,9 @@ DEST=/usr/lib/lanlog
 INIT=/etc/init.d/lanlog
 CONF=/etc/config/lanlog
 PORT=8765
-PORT_GIVEN=0
 MOCK=0
 AUTH_USER=""
 AUTH_PASS=""
-# 改名前的安装（netwatch）：服务名、配置、数据路径全不相同，两套并存会抢同一个端口
-OLD_INIT=/etc/init.d/netwatch
-OLD_CONF=/etc/config/netwatch
-OLD_DIR=/usr/lib/netwatch
-OLD_DB=/etc/netwatch/netwatch.db
 
 # ---------- Python 运行环境 ----------
 LOG=/tmp/lanlog-install.log
@@ -115,82 +109,9 @@ env_diag() {
 	esac
 }
 
-# ---------- 旧版（netwatch）迁移 ----------
-# 本项目原名为 netwatch，服务名 / 配置 / 数据路径都变了。不清理会残留一个
-# 老服务跟新服务抢同一个端口，procd 各自 respawn，表现为「改了配置没生效」。
-# 全程幂等：第二次运行时旧痕迹已经没了，直接返回。
-migrate_legacy() {
-	if [ ! -f "$OLD_INIT" ] && [ ! -d "$OLD_DIR" ] && [ ! -f "$OLD_CONF" ] && [ ! -f "$OLD_DB" ]; then
-		return 0
-	fi
-	echo "==> 检测到旧版 netwatch，迁移数据并清理"
-
-	if [ -x "$OLD_INIT" ]; then
-		"$OLD_INIT" stop >/dev/null 2>&1 || true
-		"$OLD_INIT" disable >/dev/null 2>&1 || true
-	fi
-	if command -v pgrep >/dev/null 2>&1; then
-		for _pid in $(pgrep -f "$OLD_DIR/netwatch.py" 2>/dev/null || true); do
-			kill -9 "$_pid" 2>/dev/null || true
-		done
-	fi
-
-	# 数据：目标不存在才搬，绝不覆盖新库
-	if [ -f "$OLD_DB" ] && [ ! -f /etc/lanlog/lanlog.db ]; then
-		mkdir -p /etc/lanlog
-		cp -f "$OLD_DB" /etc/lanlog/lanlog.db
-		for _x in -wal -shm; do
-			if [ -f "$OLD_DB$_x" ]; then
-				cp -f "$OLD_DB$_x" "/etc/lanlog/lanlog.db$_x"
-			fi
-		done
-		echo "    OK: 历史数据已迁到 /etc/lanlog/lanlog.db"
-	fi
-
-	# 配置：新配置不存在时整份继承，端口 / 认证 / 采集参数都照搬
-	if [ -f "$OLD_CONF" ] && [ ! -f "$CONF" ]; then
-		if [ "$PORT_GIVEN" = "0" ]; then
-			_old_port="$(uci -q get netwatch.main.port 2>/dev/null || true)"
-			if [ -n "$_old_port" ]; then
-				PORT="$_old_port"
-			fi
-		fi
-		cp -f "$OLD_CONF" "$CONF"
-		sed -i 's/^config netwatch/config lanlog/' "$CONF"
-		echo "    OK: 已继承旧配置（端口 ${PORT}）"
-	fi
-
-	# 包管理器装的旧版：先卸载，免得两套服务同时在跑
-	_mgr="$(pkg_mgr 2>/dev/null || true)"
-	if [ -n "$_mgr" ]; then
-		for _pkg in luci-app-netwatch netwatch; do
-			case "$_mgr" in
-			apk)
-				if apk info -e "$_pkg" >/dev/null 2>&1; then
-					apk del "$_pkg" >>"$LOG" 2>&1 || true
-				fi
-				;;
-			opkg)
-				if opkg list-installed 2>/dev/null | grep -q "^$_pkg "; then
-					opkg remove "$_pkg" >>"$LOG" 2>&1 || true
-				fi
-				;;
-			esac
-		done
-	fi
-
-	rm -rf "$OLD_DIR"
-	rm -f "$OLD_INIT" "$OLD_CONF"
-	rm -f /usr/share/luci/menu.d/luci-app-netwatch.json
-	rm -f /usr/share/rpcd/acl.d/luci-app-netwatch.json
-	rm -rf /www/luci-static/resources/view/netwatch
-	rm -f /tmp/luci-indexcache* 2>/dev/null || true
-	echo "    OK: 旧版服务与 LuCI 入口已移除（旧数据目录 /etc/netwatch 保留，确认无误后可删）"
-}
-
 while [ $# -gt 0 ]; do
 	case "$1" in
-		--port) PORT="$2"; PORT_GIVEN=1; shift 2 ;;
+		--port) PORT="$2"; shift 2 ;;
 		--mock) MOCK=1; shift ;;
 		--auth) AUTH_USER="${2%%:*}"; AUTH_PASS="${2#*:}"; shift 2 ;;
 		-h|--help) sed -n '5,9p' "$0"; exit 0 ;;
@@ -250,8 +171,6 @@ if ! py_ready "$PY"; then
 	fi
 fi
 echo "    OK: $PY ($("$PY" -V 2>&1))"
-
-migrate_legacy
 
 echo "==> 安装文件到 $DEST"
 mkdir -p "$DEST"

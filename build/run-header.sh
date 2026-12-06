@@ -86,51 +86,6 @@ collect() {
 LOG=/tmp/lanlog-run.log
 : > "$LOG"
 
-# ---- 旧版 netwatch（改名前的安装）：先收干净 ----
-# 不清理会残留一个老服务跟新服务抢同一个端口，两边都会 respawn 失败。
-purge_legacy() {
-	if [ ! -f /etc/init.d/netwatch ] && [ ! -d /usr/lib/netwatch ] && \
-	   [ ! -f /etc/config/netwatch ] && [ ! -f /etc/netwatch/netwatch.db ]; then
-		return 0
-	fi
-	log "检测到旧版 netwatch，停用并迁移数据"
-	if [ -x /etc/init.d/netwatch ]; then
-		/etc/init.d/netwatch stop    >/dev/null 2>&1 || true
-		/etc/init.d/netwatch disable >/dev/null 2>&1 || true
-	fi
-	if command -v pgrep >/dev/null 2>&1; then
-		for _p in $(pgrep -f /usr/lib/netwatch/netwatch.py 2>/dev/null || true); do
-			kill -9 "$_p" 2>/dev/null || true
-		done
-	fi
-	if [ -f /etc/netwatch/netwatch.db ] && [ ! -f /etc/lanlog/lanlog.db ]; then
-		mkdir -p /etc/lanlog
-		cp -f /etc/netwatch/netwatch.db /etc/lanlog/lanlog.db
-		ok "历史数据已迁到 /etc/lanlog/lanlog.db"
-	fi
-	if [ -f /etc/config/netwatch ] && [ ! -f /etc/config/lanlog ]; then
-		cp -f /etc/config/netwatch /etc/config/lanlog
-		sed -i 's/^config netwatch/config lanlog/' /etc/config/lanlog
-		ok "已继承旧配置 /etc/config/lanlog"
-	fi
-	if [ "$MGR" = "apk" ]; then
-		if apk info -e luci-app-netwatch >/dev/null 2>&1; then apk del luci-app-netwatch >>"$LOG" 2>&1 || true; fi
-		if apk info -e netwatch          >/dev/null 2>&1; then apk del netwatch          >>"$LOG" 2>&1 || true; fi
-	elif [ "$MGR" = "opkg" ]; then
-		if opkg list-installed 2>/dev/null | grep -q '^luci-app-netwatch '; then opkg remove luci-app-netwatch >>"$LOG" 2>&1 || true; fi
-		if opkg list-installed 2>/dev/null | grep -q '^netwatch ';          then opkg remove netwatch          >>"$LOG" 2>&1 || true; fi
-	fi
-	rm -rf /usr/lib/netwatch
-	rm -f  /etc/init.d/netwatch /etc/config/netwatch
-	rm -f  /usr/share/luci/menu.d/luci-app-netwatch.json
-	rm -f  /usr/share/rpcd/acl.d/luci-app-netwatch.json
-	rm -rf /www/luci-static/resources/view/netwatch
-	rm -f  /tmp/luci-indexcache* 2>/dev/null || true
-	ok "旧版已移除（旧数据目录 /etc/netwatch 保留作备份）"
-}
-
-purge_legacy
-
 install_by_pkg() {
 	if [ "$MGR" = "apk" ]; then
 		PKGS="$(collect "$TMP"/lanlog-*.apk)"

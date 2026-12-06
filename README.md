@@ -6,7 +6,7 @@
 
 单文件 Python 服务 + 内置 Web 界面，另附一个只有 20 行的 LuCI 入口（**状态 → 设备记录**）。无需外部数据库、无 CDN 依赖，断网环境照常使用。
 
-> **关于名字**：本项目原名 `netwatch`，自 v1.0.0 起改名为 `lanlog`。`netwatch` 在网络圈里几乎专指 MikroTik RouterOS 的 `/tool netwatch`（探测某台主机是否存活），而这里记录的是局域网设备的上下线历史，同名容易被误认。旧版安装可一键迁移，见[从旧名 netwatch 升级](#从旧名-netwatch-升级)。
+> **关于名字**：`lanlog` = LAN + log，即「局域网日志」。名字直说它做的事——记录局域网里谁连上、谁断开，不做探测、不管连通性、不碰流量。
 
 [![release](https://img.shields.io/github/v/release/caddaric9527/lanlog?style=flat-square&color=38bdf8)](https://github.com/caddaric9527/lanlog/releases)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20GPL--2.0-blue?style=flat-square)](LICENSING.md)
@@ -154,28 +154,6 @@ sh install.sh
 - 改了 `lanlog.main.port` 入口会跟着变，不用改 LuCI 文件
 - LuCI 走 HTTPS 时浏览器会拦截内嵌的 http 内容，页面会提示直接访问 8765
 - 不装 LuCI 包不影响任何功能，Web 界面照常独立使用
-
-### 从旧名 netwatch 升级
-
-旧版（名为 `netwatch`）装的机器直接跑上面任意一种安装方式即可，脚本会自动迁移，**不需要先卸载**：
-
-| 项目 | 处理方式 |
-|---|---|
-| `/etc/init.d/netwatch` | 停服 + 取消自启，杀掉 procd 认领不到的孤儿进程 |
-| `/etc/netwatch/netwatch.db` | 复制到 `/etc/lanlog/lanlog.db`；目标已存在则不覆盖 |
-| `/etc/config/netwatch` | 整份继承为 `/etc/config/lanlog`，端口 / 认证 / 采集参数照搬 |
-| 旧 `netwatch` / `luci-app-netwatch` 包 | 由包管理器卸载，再补齐残余文件与 LuCI 菜单 |
-
-旧数据目录 `/etc/netwatch` **不删除**，留作备份；确认数据都在后 `rm -rf /etc/netwatch` 即可。
-
-不想用安装脚本时，手工迁移就三条命令：
-
-```sh
-/etc/init.d/netwatch stop && /etc/init.d/netwatch disable
-mkdir -p /etc/lanlog && cp /etc/netwatch/netwatch.db /etc/lanlog/lanlog.db
-cp /etc/config/netwatch /etc/config/lanlog
-sed -i 's/^config netwatch/config lanlog/' /etc/config/lanlog
-```
 
 ### 卸载
 
@@ -351,7 +329,7 @@ python3 -c "import socket; print(socket.getfqdn('0.0.0.0'))" # 报 LookupError �
 
 ```sh
 netstat -lntp 2>/dev/null | grep 8765
-ps w | grep [n]etwatch
+ps w | grep [l]anlog
 grep -n ":223D " /proc/net/tcp     # 8765 = 0x223D，状态 0A = LISTEN
 ```
 

@@ -145,7 +145,7 @@ def run(cmd, timeout=5):
 
 
 def migrate(conn):
-    """把 1.0 的含流量数据库迁移为纯上下线记录，丢弃流量字段"""
+    """把早期含流量统计的数据库迁移为纯上下线记录，丢弃流量字段"""
     cols = [r["name"] for r in conn.execute("PRAGMA table_info(devices)")]
     if "rx_total" not in cols:
         return
