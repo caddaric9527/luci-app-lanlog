@@ -208,9 +208,21 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -eu
-          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes.md
+          TAG="$GITHUB_REF_NAME"
+          # actions/checkout 检出标签时按提交 SHA 抓取，本地 refs/tags/$TAG 成了
+          # 轻量标签 —— 此时 %(contents) 拿到的是提交信息，不是标签注释。
+          # 显式按 refs/tags 再取一次，把标签对象换回来。
+          if [ "$(git cat-file -t "$TAG" 2>/dev/null || echo none)" != "tag" ]; then
+            git fetch --no-tags --force origin "refs/tags/$TAG:refs/tags/$TAG" || true
+          fi
+          if [ "$(git cat-file -t "$TAG" 2>/dev/null || echo none)" = "tag" ]; then
+            git tag -l --format='%(contents)' "$TAG" > notes.md
+          else
+            echo "::warning::标签 $TAG 不是附注标签，发布说明退化为最后一条提交信息"
+            git log -1 --format='%B' > notes.md
+          fi
           if [ ! -s notes.md ]; then
-            printf 'lanlog %s\n' "$GITHUB_REF_NAME" > notes.md
+            printf 'lanlog %s\n' "$TAG" > notes.md
           fi
           {
             echo
