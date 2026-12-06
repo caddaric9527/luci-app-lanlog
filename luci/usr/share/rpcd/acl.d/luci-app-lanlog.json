@@ -1,0 +1,9 @@
+{
+	"luci-app-lanlog": {
+		"description": "Grant access to lanlog status page",
+		"read": {
+			"uci": [ "lanlog" ]
+		},
+		"write": {}
+	}
+}

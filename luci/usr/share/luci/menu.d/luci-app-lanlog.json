@@ -1,0 +1,13 @@
+{
+	"admin/status/lanlog": {
+		"title": "设备记录",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "lanlog/status"
+		},
+		"depends": {
+			"acl": [ "luci-app-lanlog" ]
+		}
+	}
+}

@@ -1,0 +1,254 @@
+name: release
+
+# 推送 vX.Y.Z 这样的标签即自动打包并发布 Release。
+# 附件：lanlog.tar.gz（一键安装脚本用）、.ipk（opkg / 24.10）、
+#       .apk（apk-tools 3 / 25.12）、.run（自解压，两种包管理器通吃）。
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  # 手动触发只做构建与校验，不发布（用于验证 workflow 本身）
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ASSET: lanlog.tar.gz
+  APK_IMAGE: alpine:3.23
+
+jobs:
+  build:
+    name: 构建与校验
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - name: 检出代码（含标签）
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 读取版本号并与标签比对
+        id: ver
+        run: |
+          set -eu
+          VERSION=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' lanlog.py | head -n 1)
+          if [ -z "$VERSION" ]; then
+            echo "::error::无法从 lanlog.py 读取 VERSION"
+            exit 1
+          fi
+          case "$GITHUB_REF" in
+            refs/tags/*)
+              TAG="${GITHUB_REF_NAME#v}"
+              if [ "$TAG" != "$VERSION" ]; then
+                echo "::error::标签 ${GITHUB_REF_NAME} 与 lanlog.py 的 VERSION=${VERSION} 不一致"
+                exit 1
+              fi
+              echo "标签与代码版本一致：$VERSION"
+              ;;
+            *)
+              echo "非标签触发，跳过版本比对（当前 $VERSION）"
+              ;;
+          esac
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: 语法检查
+        run: |
+          set -eu
+          python3 -m py_compile lanlog.py
+          python3 -m py_compile build/mkipk.py
+          python3 -m py_compile build/verify-ipk.py
+          for f in install.sh uninstall.sh get.sh etc/lanlog.init build/build.sh build/run-header.sh; do
+            sh -n "$f"
+          done
+          for f in build/scripts/*; do
+            sh -n "$f"
+          done
+          python3 -c "import json;[json.load(open(p)) for p in ['luci/usr/share/luci/menu.d/luci-app-lanlog.json','luci/usr/share/rpcd/acl.d/luci-app-lanlog.json']]"
+          echo "全部脚本与 JSON 语法通过"
+
+      - name: 冒烟测试（mock 数据源跑两次采集）
+        run: |
+          set -eu
+          LANLOG_DB="$PWD/.smoke.db" LANLOG_MOCK=1 python3 - <<'PY'
+          import importlib.util
+          spec = importlib.util.spec_from_file_location('nw', 'lanlog.py')
+          m = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(m)
+          m.init_db()
+          c = m.Collector()
+          for _ in range(2):
+              c.tick()
+          db = m.get_db()
+          n = db.execute('select count(*) from devices').fetchone()[0]
+          online = db.execute('select count(*) from devices where online=1').fetchone()[0]
+          print(f'devices={n} online={online} version={m.VERSION}')
+          assert n > 0, '未采集到任何设备'
+          PY
+
+      - name: 构建 ipk（opkg / OpenWrt 24.10 及更早）
+        run: sh build/build.sh --ipk
+
+      - name: 构建 apk（apk-tools 3 / OpenWrt 25.12+）
+        run: |
+          set -eu
+          # 25.12 的包是 APKv3（ADB 容器），只有 apk mkpkg 能生成，用 Alpine 3.23 的 apk
+          docker run --rm -v "$PWD:/w" -w /w "$APK_IMAGE" sh build/build.sh --apk
+          echo "--- apk 文件头（应为 ADBd）---"
+          for f in dist/*.apk; do
+            printf '%s  ' "$f"
+            head -c 4 "$f"; echo
+            head -c 4 "$f" | grep -q 'ADBd' || { echo "::error::$f 不是 APKv3 容器"; exit 1; }
+          done
+
+      - name: 打包 .run（两种包管理器通吃）
+        run: sh build/build.sh --run
+
+      - name: 校验包结构与内容
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -eu
+          python3 build/verify-ipk.py "dist/lanlog_${VERSION}_all.ipk" \
+            --name lanlog --version "$VERSION" \
+            --depends "python3-light, python3-sqlite3, python3-email, python3-urllib" \
+            --conffile /etc/config/lanlog
+          python3 build/verify-ipk.py "dist/luci-app-lanlog_${VERSION}_all.ipk" \
+            --name luci-app-lanlog --version "$VERSION" \
+            --depends "luci-base, lanlog"
+
+          RUN="dist/lanlog-${VERSION}.run"
+          LINE=$(awk '/^__LANLOG_PAYLOAD__$/ {print NR+1; exit}' "$RUN")
+          [ -n "$LINE" ] || { echo "::error::.run 找不到负载标记"; exit 1; }
+          head -n $((LINE - 1)) "$RUN" > /tmp/stub.sh
+          sh -n /tmp/stub.sh || { echo "::error::.run 的脚本部分语法错误"; exit 1; }
+          tail -n +"$LINE" "$RUN" > /tmp/payload.tar.gz
+          LIST=$(tar -tzf /tmp/payload.tar.gz)
+          for f in ./lanlog_${VERSION}_all.ipk ./lanlog-${VERSION}-r1.apk \
+                   ./luci-app-lanlog_${VERSION}_all.ipk ./luci-app-lanlog-${VERSION}-r1.apk \
+                   ./src.tar.gz; do
+            printf '%s\n' "$LIST" | grep -qx "$f" || { echo "::error::.run 缺少 $f"; exit 1; }
+          done
+          echo "--- .run 内含 ---"
+          printf '%s\n' "$LIST"
+
+      - name: 打包源码包（一键安装脚本用）
+        run: |
+          set -eu
+          case "$GITHUB_REF" in
+            refs/tags/*) REF="$GITHUB_REF_NAME" ;;
+            *) REF=HEAD ;;
+          esac
+          git archive --format=tar.gz -9 --prefix=lanlog/ -o "$ASSET" "$REF"
+          echo "--- 包内关键文件 ---"
+          LIST=$(tar -tzf "$ASSET")
+          for f in install.sh uninstall.sh get.sh lanlog.py web/index.html etc/lanlog.init \
+                   build/build.sh build/run-header.sh luci/usr/share/luci/menu.d/luci-app-lanlog.json; do
+            printf '%s\n' "$LIST" | grep -qx "lanlog/$f" || { echo "::error::源码包缺少 $f"; exit 1; }
+          done
+          echo "源码包 OK（$(stat -c%s "$ASSET") B）"
+
+      - name: 生成校验和
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -eu
+          cd dist
+          sha256sum ./*.ipk ./*.apk ./*.run > SHA256SUMS
+          cd ..
+          sha256sum "$ASSET" > "$ASSET.sha256"
+          cat dist/SHA256SUMS "$ASSET.sha256"
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: |
+            lanlog.tar.gz
+            lanlog.tar.gz.sha256
+            dist/*.ipk
+            dist/*.apk
+            dist/*.run
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  release:
+    name: 发布 Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 取回构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+
+      - name: 规整产物路径
+        run: |
+          set -eu
+          mkdir -p dist
+          # artifact 可能保留 dist/ 前缀，也可能被平铺，两种都兼容
+          for f in *.ipk *.apk *.run SHA256SUMS; do
+            if [ -f "$f" ]; then mv "$f" dist/; fi
+          done
+          ls -l dist
+
+      - name: 生成发布说明
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -eu
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes.md
+          if [ ! -s notes.md ]; then
+            printf 'lanlog %s\n' "$GITHUB_REF_NAME" > notes.md
+          fi
+          {
+            echo
+            echo '## 安装方式'
+            echo
+            printf '`lanlog-%s.run` 是最省事的一步安装（自动识别 opkg / apk）：\n\n' "$VERSION"
+            echo '```sh'
+            printf 'wget -O /tmp/lanlog.run https://github.com/caddaric9527/lanlog/releases/latest/download/lanlog-%s.run\n' "$VERSION"
+            echo 'sh /tmp/lanlog.run'
+            echo '```'
+            echo
+            echo '也可以按包管理器直接装对应包：'
+            echo
+            echo '```sh'
+            echo 'opkg install lanlog_*_all.ipk luci-app-lanlog_*_all.ipk       # 24.10 及更早'
+            echo 'apk add --allow-untrusted lanlog-*.apk luci-app-lanlog-*.apk   # 25.12+'
+            echo '```'
+            echo
+            echo '## 校验和'
+            echo
+            echo '```'
+            cat lanlog.tar.gz.sha256
+            cat dist/SHA256SUMS
+            echo '```'
+          } >> notes.md
+          echo "--- notes ---"
+          cat notes.md
+
+      - name: 创建 Release 并上传附件
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          ls -l lanlog.tar.gz lanlog.tar.gz.sha256 dist/
+          gh release create "$GITHUB_REF_NAME" \
+            lanlog.tar.gz lanlog.tar.gz.sha256 \
+            dist/SHA256SUMS dist/*.ipk dist/*.apk dist/*.run \
+            --title "lanlog ${GITHUB_REF_NAME}" \
+            --notes-file notes.md \
+            --verify-tag
+          echo "已发布：$GITHUB_REF_NAME"

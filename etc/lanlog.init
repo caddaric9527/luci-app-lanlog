@@ -1,0 +1,76 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: MIT OR GPL-2.0-only
+# Copyright (c) 2026 caddaric <https://github.com/caddaric9527>
+# lanlog - 设备连接 / 断开时间记录服务
+# 配置：uci set lanlog.main.port=8765 && uci commit lanlog
+
+START=99
+STOP=10
+USE_PROCD=1
+
+PROG=/usr/lib/lanlog/lanlog.py
+PYTHON=/usr/bin/python3
+
+start_service() {
+	config_load lanlog
+
+	local enabled port host lan interval grace user passwd mock pybin
+	config_get_bool enabled main enabled 1
+	if [ "$enabled" != "1" ]; then
+		logger -t lanlog "已禁用，跳过启动"
+		return 0
+	fi
+
+	config_get port        main port          8765
+	config_get host        main host          0.0.0.0
+	config_get lan         main lan           br-lan
+	config_get interval    main interval      10
+	config_get grace       main offline_grace 60
+	config_get user        main user          ""
+	config_get passwd      main password      ""
+	config_get mock        main mock          0
+	config_get pybin       main python        "$PYTHON"
+
+	# 安装时记录的路径可能失效（换固件、重装 python），逐级回退
+	if [ ! -x "$pybin" ]; then
+		pybin="$(command -v python3 2>/dev/null || true)"
+	fi
+	if [ -z "$pybin" ] || [ ! -x "$pybin" ]; then
+		logger -t lanlog "缺少 python3，请先安装 python3-light / python3-sqlite3（opkg 或 apk），或重新运行 install.sh"
+		return 1
+	fi
+
+	if [ ! -f "$PROG" ]; then
+		logger -t lanlog "程序不存在：$PROG"
+		return 1
+	fi
+
+	mkdir -p /etc/lanlog
+
+	procd_open_instance
+	procd_set_param command "$pybin" "$PROG"
+	procd_set_param env \
+		LANLOG_DB=/etc/lanlog/lanlog.db \
+		LANLOG_HOST="$host" \
+		LANLOG_PORT="$port" \
+		LANLOG_LAN="$lan" \
+		LANLOG_INTERVAL="$interval" \
+		LANLOG_OFFLINE_GRACE="$grace"
+	if [ -n "$user" ]; then
+		procd_set_param env LANLOG_USER="$user" LANLOG_PASS="$passwd"
+	fi
+	if [ "$mock" = "1" ]; then
+		procd_set_param env LANLOG_MOCK=1
+	fi
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_set_param limits nofile="1024 1024"
+	procd_close_instance
+
+	logger -t lanlog "启动完成，监听 ${host}:${port}"
+}
+
+stop_service() {
+	logger -t lanlog "已停止"
+}

@@ -1,0 +1,10 @@
+#!/bin/sh
+# lanlog 安装后：注册开机自启并拉起服务。
+# IPKG_INSTROOT 非空表示 opkg 在 --offline-root 里安装，不能动宿主服务。
+if [ -z "${IPKG_INSTROOT:-}" ]; then
+	if [ -x /etc/init.d/lanlog ]; then
+		/etc/init.d/lanlog enable >/dev/null 2>&1 || true
+		/etc/init.d/lanlog restart >/dev/null 2>&1 || true
+	fi
+fi
+exit 0

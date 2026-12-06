@@ -1,0 +1,10 @@
+#!/bin/sh
+# luci-app-lanlog 安装后：清 LuCI 索引缓存，让「状态 → 设备记录」立刻出现。
+if [ -z "${IPKG_INSTROOT:-}" ]; then
+	rm -f /tmp/luci-indexcache* 2>/dev/null || true
+	rm -rf /tmp/luci-modulecache 2>/dev/null || true
+	if [ -x /etc/init.d/rpcd ]; then
+		/etc/init.d/rpcd reload >/dev/null 2>&1 || true
+	fi
+fi
+exit 0

@@ -1,0 +1,9 @@
+#!/bin/sh
+# lanlog 卸载前：停服务并取消自启。数据库与配置保留，删除请手动 rm。
+if [ -z "${IPKG_INSTROOT:-}" ]; then
+	if [ -x /etc/init.d/lanlog ]; then
+		/etc/init.d/lanlog stop >/dev/null 2>&1 || true
+		/etc/init.d/lanlog disable >/dev/null 2>&1 || true
+	fi
+fi
+exit 0

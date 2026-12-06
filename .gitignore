@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.data/
+*.db
+*.db-wal
+*.db-shm
+.tmp_*
+
+# 本地打包产物（正式包由 CI 构建并上传到 Release）
+lanlog.tar.gz
+lanlog.tar.gz.sha256
+*.tar.gz
+dist/
+build/.stage/
+
+# 生成 README 截图时的本地临时目录（演示数据库 + playwright）
+.shot/
