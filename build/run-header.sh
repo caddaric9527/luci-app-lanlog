@@ -171,6 +171,8 @@ fi
 # ---- 收尾 ----
 WEB_PORT="$(uci -q get lanlog.main.port 2>/dev/null || echo 8765)"
 LAN_IP="$(uci -q get network.lan.ipaddr 2>/dev/null || echo '')"
+# UCI 里的 ipaddr 常带前缀长度（192.168.100.1/24），拼 URL 前要剥掉
+LAN_IP="${LAN_IP%%/*}"
 
 printf '\n%s\n' "============================================"
 printf ' lanlog %s 安装完成\n' "$VERSION"

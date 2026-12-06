@@ -2,6 +2,9 @@
 # lanlog 安装后：注册开机自启并拉起服务。
 # IPKG_INSTROOT 非空表示 opkg 在 --offline-root 里安装，不能动宿主服务。
 if [ -z "${IPKG_INSTROOT:-}" ]; then
+	# 兜底：1.0.1 及更早的 apk 包漏了可执行位，装完 /etc/init.d/lanlog 跑不起来。
+	# 从这里升级上来时顺手修正，免得用户面对一个「装好了但没启动」的服务。
+	chmod 755 /etc/init.d/lanlog /usr/lib/lanlog/lanlog.py 2>/dev/null || true
 	if [ -x /etc/init.d/lanlog ]; then
 		/etc/init.d/lanlog enable >/dev/null 2>&1 || true
 		/etc/init.d/lanlog restart >/dev/null 2>&1 || true

@@ -39,6 +39,11 @@ stage_lanlog() {
 	cp_text "$ROOT/web/index.html"         "$R/usr/lib/lanlog/web/index.html"
 	cp_text "$ROOT/etc/lanlog.init"      "$R/etc/init.d/lanlog"
 	cp_text "$ROOT/etc/lanlog.config"    "$R/etc/config/lanlog"
+	# 权限必须在这里定死：cp 出来的文件是 umask 默认的 644，apk mkpkg 会原样收录，
+	# 装到机器上 /etc/init.d/lanlog 没有可执行位，procd 启动直接 Permission denied
+	chmod 755 "$R/usr/lib/lanlog/lanlog.py" "$R/etc/init.d/lanlog"
+	[ -x "$R/etc/init.d/lanlog" ] || die "打包目录里 init 脚本没有可执行位"
+	[ -x "$R/usr/lib/lanlog/lanlog.py" ] || die "打包目录里 lanlog.py 没有可执行位"
 }
 
 stage_luci() {

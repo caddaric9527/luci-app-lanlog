@@ -67,7 +67,7 @@
 
 ```sh
 wget -O /tmp/lanlog.run \
-  https://github.com/caddaric9527/lanlog/releases/latest/download/lanlog-1.0.0.run
+  https://github.com/caddaric9527/lanlog/releases/latest/download/lanlog-1.0.2.run
 sh /tmp/lanlog.run
 ```
 
@@ -85,10 +85,10 @@ sh /tmp/lanlog.run
 
 ```sh
 # OpenWrt 24.10 及更早（opkg）
-opkg install lanlog_1.0.0_all.ipk luci-app-lanlog_1.0.0_all.ipk
+opkg install lanlog_1.0.2_all.ipk luci-app-lanlog_1.0.2_all.ipk
 
 # OpenWrt 25.12+（apk-tools 3，未签名包需 --allow-untrusted）
-apk add --allow-untrusted lanlog-1.0.0-r1.apk luci-app-lanlog-1.0.0-r1.apk
+apk add --allow-untrusted lanlog-1.0.2-r1.apk luci-app-lanlog-1.0.2-r1.apk
 ```
 
 | 包 | 内容 | 依赖 |
@@ -261,6 +261,7 @@ sqlite3 /etc/lanlog/lanlog.db '.tables' # 直接看库（需装 sqlite3-cli）
 | `opkg: not found` | 25.12 起包管理器换成 `apk` | 脚本会自动判断；手动见 [下方](#opkg-not-found) |
 | `ModuleNotFoundError: No module named 'email'` | 少装拆分包 | 补 `python3-email` 等四个包 |
 | `Command failed: Not found` | `rc.common` 在服务未运行时执行 stop | 良性提示，服务通常在跑 |
+| `/etc/init.d/lanlog: Permission denied` | 1.0.1 及更早的 apk 包漏了可执行位 | 升级到 1.0.2，或手工 `chmod 755 /etc/init.d/lanlog /usr/lib/lanlog/lanlog.py` |
 | `in a crash loop` + `LookupError: unknown encoding: idna` | 精简 Python 缺 `encodings.idna` | 用最新版（已绕开） |
 | `in a crash loop` + `Errno 98` | 端口被别的进程占用 | 杀掉占用者或换端口 |
 | 页面打不开、进程却在 | 解释器路径失效 | `uci set lanlog.main.python=...` |
@@ -450,6 +451,6 @@ python3 build/verify-ipk.py dist/lanlog_<版本>_all.ipk --name lanlog \
 注意事项：
 
 - 附件名**必须**保持 `lanlog.tar.gz` —— `get.sh` 依赖 `releases/latest/download/lanlog.tar.gz` 这个固定路径。
-- `.run` 文件名带版本号（`lanlog-1.0.0.run`），Release 说明里的下载链接会拼上当前版本，改版时不需要手改。
+- `.run` 文件名带版本号（`lanlog-1.0.2.run`），Release 说明里的下载链接会拼上当前版本，改版时不需要手改。
 - 只想验证构建不发布，可在 Actions 页面手动触发（`workflow_dispatch`），此时跳过版本比对与发布，但仍会走完整的双格式打包与校验。
 - 标签注释即发布说明，写清楚改了什么。

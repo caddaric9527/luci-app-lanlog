@@ -318,6 +318,8 @@ else
 fi
 
 LANIP="$(uci -q get network.lan.ipaddr || true)"
+# UCI 里的 ipaddr 常带前缀长度（192.168.100.1/24），拼 URL 前要剥掉
+LANIP="${LANIP%%/*}"
 [ -n "$LANIP" ] || LANIP="$(ip -4 addr show br-lan 2>/dev/null | sed -n 's/.*inet \([0-9.]*\)\/.*/\1/p' | head -n1)"
 [ -n "$LANIP" ] || LANIP="<路由器IP>"
 
