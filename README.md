@@ -7,8 +7,10 @@
 单文件 Python 服务 + 内置 Web 界面，另附一个只有 20 行的 LuCI 入口（**状态 → 设备记录**）。无需外部数据库、无 CDN 依赖，断网环境照常使用。
 
 > **关于名字**：`lanlog` = LAN + log，即「局域网日志」。名字直说它做的事——记录局域网里谁连上、谁断开，不做探测、不管连通性、不碰流量。
+>
+> 仓库叫 `luci-app-lanlog`，是沿用 OpenWrt 的包命名习惯（`luci-app-<名字>` 与守护进程同名）；**软件本身、服务名、命令都还是 `lanlog`**。
 
-[![release](https://img.shields.io/github/v/release/caddaric9527/lanlog?style=flat-square&color=38bdf8)](https://github.com/caddaric9527/lanlog/releases)
+[![release](https://img.shields.io/github/v/release/caddaric9527/luci-app-lanlog?style=flat-square&color=38bdf8)](https://github.com/caddaric9527/luci-app-lanlog/releases)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20GPL--2.0-blue?style=flat-square)](LICENSING.md)
 [![platform](https://img.shields.io/badge/platform-OpenWrt%20%7C%20iStoreOS-00a0e9?style=flat-square)](#环境要求)
 [![python](https://img.shields.io/badge/python-3.7%2B-3776ab?style=flat-square&logo=python&logoColor=white)](#环境要求)
@@ -70,7 +72,7 @@
 
 ```sh
 wget -O /tmp/lanlog.run \
-  https://github.com/caddaric9527/lanlog/releases/latest/download/lanlog-1.1.1.run
+  https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-1.1.2.run
 sh /tmp/lanlog.run
 ```
 
@@ -89,10 +91,10 @@ sh /tmp/lanlog.run
 
 ```sh
 # OpenWrt 24.10 及更早（opkg）
-opkg install lanlog_1.1.1_all.ipk luci-app-lanlog_1.1.1_all.ipk
+opkg install lanlog_1.1.2_all.ipk luci-app-lanlog_1.1.2_all.ipk
 
 # OpenWrt 25.12+（apk-tools 3，未签名包需 --allow-untrusted）
-apk add --allow-untrusted lanlog-1.1.1-r1.apk luci-app-lanlog-1.1.1-r1.apk
+apk add --allow-untrusted lanlog-1.1.2-r1.apk luci-app-lanlog-1.1.2-r1.apk
 ```
 
 | 包 | 内容 | 依赖 |
@@ -106,13 +108,13 @@ apk add --allow-untrusted lanlog-1.1.1-r1.apk luci-app-lanlog-1.1.1-r1.apk
 ### 一键脚本（源码方式）
 
 ```sh
-wget -qO- https://raw.githubusercontent.com/caddaric9527/lanlog/main/get.sh | sh
+wget -qO- https://raw.githubusercontent.com/caddaric9527/luci-app-lanlog/main/get.sh | sh
 ```
 
 没有 `wget` 就用 `curl`：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/caddaric9527/lanlog/main/get.sh | sh
+curl -fsSL https://raw.githubusercontent.com/caddaric9527/luci-app-lanlog/main/get.sh | sh
 ```
 
 `get.sh` 依次执行：检查 root → 下载最新 Release 源码包 → 校验 SHA256 → 解压到 `/tmp` → 调用 `install.sh` → 清理临时目录。任何一步失败都会立刻中止，不会留下半装状态。
@@ -120,7 +122,7 @@ curl -fsSL https://raw.githubusercontent.com/caddaric9527/lanlog/main/get.sh | s
 **参数透传**（写在 `sh -s --` 之后，下面用 `$GET` 指代上面的地址）：
 
 ```sh
-GET=https://raw.githubusercontent.com/caddaric9527/lanlog/main/get.sh
+GET=https://raw.githubusercontent.com/caddaric9527/luci-app-lanlog/main/get.sh
 
 curl -fsSL $GET | sh -s -- --port 9000               # 换端口
 curl -fsSL $GET | sh -s -- --auth admin:123456       # 开启 HTTP Basic 认证
@@ -128,7 +130,7 @@ curl -fsSL $GET | sh -s -- --mock                    # 模拟数据预览界面
 ```
 
 > 一键安装的实质是执行远端脚本。介意的话可以先看一眼再跑：
-> `wget -qO- https://raw.githubusercontent.com/caddaric9527/lanlog/main/get.sh | less`，
+> `wget -qO- https://raw.githubusercontent.com/caddaric9527/luci-app-lanlog/main/get.sh | less`，
 > 或者下载包手工装，配合 Release 页里的 SHA256 自行校验。
 
 ### 从源码离线安装
@@ -144,7 +146,7 @@ sh install.sh
 
 ```sh
 cd /tmp
-wget -O lanlog.tar.gz https://github.com/caddaric9527/lanlog/releases/latest/download/lanlog.tar.gz
+wget -O lanlog.tar.gz https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog.tar.gz
 tar -xzf lanlog.tar.gz && cd lanlog
 sh install.sh
 ```
@@ -536,6 +538,6 @@ python3 build/verify-ipk.py dist/lanlog_<版本>_all.ipk --name lanlog \
 注意事项：
 
 - 附件名**必须**保持 `lanlog.tar.gz` —— `get.sh` 依赖 `releases/latest/download/lanlog.tar.gz` 这个固定路径。
-- `.run` 文件名带版本号（`lanlog-1.1.1.run`），Release 说明里的下载链接会拼上当前版本，改版时不需要手改。
+- `.run` 文件名带版本号（`lanlog-1.1.2.run`），Release 说明里的下载链接会拼上当前版本，改版时不需要手改。
 - 只想验证构建不发布，可在 Actions 页面手动触发（`workflow_dispatch`），此时跳过版本比对与发布，但仍会走完整的双格式打包与校验。
 - 标签注释即发布说明，写清楚改了什么。

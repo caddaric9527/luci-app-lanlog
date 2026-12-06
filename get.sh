@@ -4,19 +4,19 @@
 #
 # lanlog 在线一键安装（iStoreOS / OpenWrt）
 #
-#   wget -qO- https://raw.githubusercontent.com/caddaric9527/lanlog/main/get.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/caddaric9527/lanlog/main/get.sh | sh
+#   wget -qO- https://raw.githubusercontent.com/caddaric9527/luci-app-lanlog/main/get.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/caddaric9527/luci-app-lanlog/main/get.sh | sh
 #
 # 传参给 install.sh：
 #   curl -fsSL ... | sh -s -- --port 9000
 #
 # 默认拉取最新 Release，脚本里不需要维护版本号。要固定版本：
-#   curl -fsSL ... | LANLOG_VERSION=1.1.1 sh
+#   curl -fsSL ... | LANLOG_VERSION=1.1.2 sh
 #
 # 流程：检查 root → 下载 Release 包 → 校验 SHA256 → 解压到临时目录 → 调用 install.sh
 set -e
 
-REPO="caddaric9527/lanlog"
+REPO="caddaric9527/luci-app-lanlog"
 ASSET="lanlog.tar.gz"
 WORK="${TMPDIR:-/tmp}/lanlog-install.$$"
 

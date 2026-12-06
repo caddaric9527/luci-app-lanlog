@@ -104,7 +104,7 @@ build_apk() {
 		--info "description:设备连接与断开时间记录；采集在线时长，提供 Web 界面与 REST API" \
 		--info "license:MIT OR GPL-2.0-only" \
 		--info "origin:lanlog" \
-		--info "url:https://github.com/caddaric9527/lanlog" \
+		--info "url:https://github.com/caddaric9527/luci-app-lanlog" \
 		--info "maintainer:caddaric <https://github.com/caddaric9527>" \
 		--info "depends:python3-light python3-sqlite3 python3-email python3-urllib" \
 		--script "post-install:$SCRIPTS/lanlog.postinst" \
@@ -119,7 +119,7 @@ build_apk() {
 		--info "description:lanlog 的 LuCI 入口：状态 -> 设备记录" \
 		--info "license:MIT OR GPL-2.0-only" \
 		--info "origin:luci-app-lanlog" \
-		--info "url:https://github.com/caddaric9527/lanlog" \
+		--info "url:https://github.com/caddaric9527/luci-app-lanlog" \
 		--info "maintainer:caddaric <https://github.com/caddaric9527>" \
 		--info "depends:luci-base lanlog" \
 		--script "post-install:$SCRIPTS/luci.postinst" \

@@ -218,7 +218,7 @@ jobs:
             echo
             printf '`lanlog-%s.run` 是最省事的一步安装（自动识别 opkg / apk）：\n\n' "$VERSION"
             echo '```sh'
-            printf 'wget -O /tmp/lanlog.run https://github.com/caddaric9527/lanlog/releases/latest/download/lanlog-%s.run\n' "$VERSION"
+            printf 'wget -O /tmp/lanlog.run https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-%s.run\n' "$VERSION"
             echo 'sh /tmp/lanlog.run'
             echo '```'
             echo
