@@ -323,14 +323,29 @@ LANIP="${LANIP%%/*}"
 [ -n "$LANIP" ] || LANIP="$(ip -4 addr show br-lan 2>/dev/null | sed -n 's/.*inet \([0-9.]*\)\/.*/\1/p' | head -n1)"
 [ -n "$LANIP" ] || LANIP="<路由器IP>"
 
-# 精简固件可能既没有 curl 也没有 wget，逐个退化
+# 精简固件可能既没有 curl 也没有 wget，逐个退化。
+# 开了认证的健康检查必须带凭据，否则 401 会被误判成「进程在跑但无响应」。
 probe() {
+	_u="$(uci -q get lanlog.main.user 2>/dev/null || true)"
+	_p="$(uci -q get lanlog.main.password 2>/dev/null || true)"
 	if command -v curl >/dev/null 2>&1; then
-		curl -fsS "$1" >/dev/null 2>&1
+		if [ -n "$_u" ]; then
+			curl -fsS -u "${_u}:${_p}" "$1" >/dev/null 2>&1
+		else
+			curl -fsS "$1" >/dev/null 2>&1
+		fi
 	elif command -v wget >/dev/null 2>&1; then
-		wget -q -O /dev/null "$1" >/dev/null 2>&1
+		if [ -n "$_u" ]; then
+			wget -q -O /dev/null --user="$_u" --password="$_p" "$1" >/dev/null 2>&1
+		else
+			wget -q -O /dev/null "$1" >/dev/null 2>&1
+		fi
 	elif command -v uclient-fetch >/dev/null 2>&1; then
-		uclient-fetch -q -O /dev/null "$1" >/dev/null 2>&1
+		if [ -n "$_u" ]; then
+			uclient-fetch -q -O /dev/null --user="$_u" --password="$_p" "$1" >/dev/null 2>&1
+		else
+			uclient-fetch -q -O /dev/null "$1" >/dev/null 2>&1
+		fi
 	else
 		return 2
 	fi
@@ -356,11 +371,18 @@ case "$HEALTH" in
 	2) echo "    (跳过健康检查：系统无 curl / wget / uclient-fetch)" ;;
 esac
 
+AUTH_NOTE="未开启 —— 局域网内任何人都能打开这个页面"
+_u="$(uci -q get lanlog.main.user 2>/dev/null || true)"
+if [ -n "$_u" ]; then
+	AUTH_NOTE="已开启，用户名 ${_u}"
+fi
+
 cat <<EOF
 
 ============================================
  lanlog 安装完成
  访问地址 : http://${LANIP}:${PORT}
+ 认证     : ${AUTH_NOTE}
  Python   : ${PY}
  数据库   : /etc/lanlog/lanlog.db
  配置文件 : ${CONF}

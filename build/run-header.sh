@@ -182,6 +182,12 @@ fi
 if [ "$WANT_LUCI" = "1" ]; then
 	printf ' LuCI入口 : 状态 → 设备记录\n'
 fi
+_u="$(uci -q get lanlog.main.user 2>/dev/null || true)"
+if [ -n "$_u" ]; then
+	printf ' 认证     : 已开启，用户名 %s\n' "$_u"
+else
+	printf ' 认证     : 未开启 —— 局域网内任何人都能打开这个页面\n'
+fi
 printf ' 数据库   : /etc/lanlog/lanlog.db\n'
 printf ' 配置文件 : /etc/config/lanlog\n'
 printf ' 查看日志 : logread -e lanlog\n'

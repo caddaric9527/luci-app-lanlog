@@ -49,19 +49,20 @@ start_service() {
 
 	procd_open_instance
 	procd_set_param command "$pybin" "$PROG"
-	procd_set_param env \
-		LANLOG_DB=/etc/lanlog/lanlog.db \
-		LANLOG_HOST="$host" \
-		LANLOG_PORT="$port" \
-		LANLOG_LAN="$lan" \
-		LANLOG_INTERVAL="$interval" \
-		LANLOG_OFFLINE_GRACE="$grace"
-	if [ -n "$user" ]; then
-		procd_set_param env LANLOG_USER="$user" LANLOG_PASS="$passwd"
-	fi
+	# 必须一次传全：procd_set_param env 是「覆盖」语义，分多次调用会把先前写入的
+	# 变量整张表替换掉。1.0.0~1.0.2 就是分两次传的，结果 LANLOG_PASS 和
+	# DB/HOST/PORT/LAN/INTERVAL/GRACE 全丢，开认证后任何请求都 401。
+	# 值里不要带空格（这里按空格分词）。
+	_env="LANLOG_DB=/etc/lanlog/lanlog.db LANLOG_HOST=$host LANLOG_PORT=$port"
+	_env="$_env LANLOG_LAN=$lan LANLOG_INTERVAL=$interval LANLOG_OFFLINE_GRACE=$grace"
 	if [ "$mock" = "1" ]; then
-		procd_set_param env LANLOG_MOCK=1
+		_env="$_env LANLOG_MOCK=1"
 	fi
+	if [ -n "$user" ]; then
+		_env="$_env LANLOG_USER=$user LANLOG_PASS=$passwd"
+	fi
+	# shellcheck disable=SC2086
+	procd_set_param env $_env
 	procd_set_param respawn 3600 5 5
 	procd_set_param stdout 1
 	procd_set_param stderr 1

@@ -25,6 +25,7 @@
 - [快速开始](#快速开始)
 - [环境要求](#环境要求)
 - [配置](#配置)
+- [隐私与访问控制](#隐私与访问控制)
 - [HTTP API](#http-api)
 - [工作原理](#工作原理)
 - [故障排查](#故障排查)
@@ -67,7 +68,7 @@
 
 ```sh
 wget -O /tmp/lanlog.run \
-  https://github.com/caddaric9527/lanlog/releases/latest/download/lanlog-1.0.2.run
+  https://github.com/caddaric9527/lanlog/releases/latest/download/lanlog-1.0.3.run
 sh /tmp/lanlog.run
 ```
 
@@ -85,10 +86,10 @@ sh /tmp/lanlog.run
 
 ```sh
 # OpenWrt 24.10 及更早（opkg）
-opkg install lanlog_1.0.2_all.ipk luci-app-lanlog_1.0.2_all.ipk
+opkg install lanlog_1.0.3_all.ipk luci-app-lanlog_1.0.3_all.ipk
 
 # OpenWrt 25.12+（apk-tools 3，未签名包需 --allow-untrusted）
-apk add --allow-untrusted lanlog-1.0.2-r1.apk luci-app-lanlog-1.0.2-r1.apk
+apk add --allow-untrusted lanlog-1.0.3-r1.apk luci-app-lanlog-1.0.3-r1.apk
 ```
 
 | 包 | 内容 | 依赖 |
@@ -198,8 +199,8 @@ sh uninstall.sh -p     # 连数据一起删除
 | `lanlog.main.lan` | `br-lan` | LAN 网桥名（iStoreOS 默认 `br-lan`） |
 | `lanlog.main.interval` | `10` | 采集周期（秒），最小 3 |
 | `lanlog.main.offline_grace` | `60` | 离线判定宽限（秒），避免漫游抖动误判 |
-| `lanlog.main.user` | 空 | HTTP Basic 用户名，留空不启用认证 |
-| `lanlog.main.password` | 空 | HTTP Basic 密码 |
+| `lanlog.main.user` | 空 | HTTP Basic 用户名，**留空则不启用认证，局域网内任何人都能看** |
+| `lanlog.main.password` | 空 | HTTP Basic 密码；不要含空格（服务脚本按空格分词） |
 | `lanlog.main.mock` | `0` | `1` = 使用模拟数据（调试用） |
 | `lanlog.main.python` | `/usr/bin/python3` | 解释器路径，由 `install.sh` 写入；失效时回退到 PATH 中的 `python3` |
 
@@ -216,8 +217,65 @@ uci commit lanlog
 /etc/init.d/lanlog status                 # 运行状态
 /etc/init.d/lanlog restart                # 重启
 logread -e lanlog                         # 查看上下线日志
-wget -qO- http://127.0.0.1:8765/api/health  # 健康检查
+wget -qO- http://127.0.0.1:8765/api/health  # 健康检查（开了认证要加 --user=用户名 --password=密码）
 sqlite3 /etc/lanlog/lanlog.db '.tables' # 直接看库（需装 sqlite3-cli）
+```
+
+## 隐私与访问控制
+
+默认监听 `0.0.0.0:8765` 且不启用认证 —— **同一局域网内的任何设备，只要知道地址就能看到全部设备名单、上下线时间和在线时长**。路由器常常是全家共用，这个默认值并不安全，下面三种办法按需要选一种。
+
+### 1. HTTP Basic 认证（日常推荐）
+
+```sh
+uci set lanlog.main.user='admin'
+uci set lanlog.main.password='换成一个长密码'
+uci commit lanlog && /etc/init.d/lanlog restart
+```
+
+浏览器首次访问会弹登录框，之后自动带凭据；所有路径都受保护，包括 `/api/`。安装时也能一次设好：`sh install.sh --auth admin:你的密码`。
+
+要注意 Basic 认证走的是 **HTTP 明文**，局域网内能抓包的人可以看到凭据。它挡的是「随手点开看一眼」，挡不住专业嗅探 —— 所以密码别和别处复用。
+
+### 2. 只监听回环（最严）
+
+```sh
+uci set lanlog.main.host='127.0.0.1'
+uci commit lanlog && /etc/init.d/lanlog restart
+```
+
+端口不再对局域网开放，只有路由器本机能连。要用浏览器看，从自己电脑建隧道：
+
+```sh
+ssh -L 8765:127.0.0.1:8765 root@192.168.100.1
+# 然后浏览器打开 http://127.0.0.1:8765
+```
+
+> 这种模式下 LuCI 的「状态 → 设备记录」内嵌页会空白 —— iframe 里的 `127.0.0.1` 指向你自己的电脑，不是路由器。要么走隧道，要么用第 1 种。
+
+### 3. 防火墙限制来源
+
+只允许固定设备访问：
+
+```sh
+uci add firewall rule
+uci set firewall.@rule[-1].name='lanlog-allow'
+uci set firewall.@rule[-1].src='lan'
+uci set firewall.@rule[-1].src_ip='192.168.100.137'
+uci set firewall.@rule[-1].proto='tcp'
+uci set firewall.@rule[-1].dest_port='8765'
+uci set firewall.@rule[-1].target='ACCEPT'
+uci commit firewall && /etc/init.d/firewall restart
+```
+
+这条要配合 `lan` 区域 input 为 `DROP` 才有效；iStoreOS / OpenWrt 默认 input `ACCEPT`，单加这条拦不住别人。
+
+### 怎么确认生效
+
+```sh
+# 不带凭据应当 401，带凭据 200
+curl -s -o /dev/null -w '%{http_code}\n' http://192.168.100.1:8765/
+curl -s -o /dev/null -w '%{http_code}\n' -u admin:你的密码 http://192.168.100.1:8765/
 ```
 
 ## HTTP API
@@ -261,7 +319,7 @@ sqlite3 /etc/lanlog/lanlog.db '.tables' # 直接看库（需装 sqlite3-cli）
 | `opkg: not found` | 25.12 起包管理器换成 `apk` | 脚本会自动判断；手动见 [下方](#opkg-not-found) |
 | `ModuleNotFoundError: No module named 'email'` | 少装拆分包 | 补 `python3-email` 等四个包 |
 | `Command failed: Not found` | `rc.common` 在服务未运行时执行 stop | 良性提示，服务通常在跑 |
-| `/etc/init.d/lanlog: Permission denied` | 1.0.1 及更早的 apk 包漏了可执行位 | 升级到 1.0.2，或手工 `chmod 755 /etc/init.d/lanlog /usr/lib/lanlog/lanlog.py` |
+| `/etc/init.d/lanlog: Permission denied` | 1.0.1 及更早的 apk 包漏了可执行位 | 升级到 1.0.2 或更新，或手工 `chmod 755 /etc/init.d/lanlog /usr/lib/lanlog/lanlog.py` |
 | `in a crash loop` + `LookupError: unknown encoding: idna` | 精简 Python 缺 `encodings.idna` | 用最新版（已绕开） |
 | `in a crash loop` + `Errno 98` | 端口被别的进程占用 | 杀掉占用者或换端口 |
 | 页面打不开、进程却在 | 解释器路径失效 | `uci set lanlog.main.python=...` |
@@ -451,6 +509,6 @@ python3 build/verify-ipk.py dist/lanlog_<版本>_all.ipk --name lanlog \
 注意事项：
 
 - 附件名**必须**保持 `lanlog.tar.gz` —— `get.sh` 依赖 `releases/latest/download/lanlog.tar.gz` 这个固定路径。
-- `.run` 文件名带版本号（`lanlog-1.0.2.run`），Release 说明里的下载链接会拼上当前版本，改版时不需要手改。
+- `.run` 文件名带版本号（`lanlog-1.0.3.run`），Release 说明里的下载链接会拼上当前版本，改版时不需要手改。
 - 只想验证构建不发布，可在 Actions 页面手动触发（`workflow_dispatch`），此时跳过版本比对与发布，但仍会走完整的双格式打包与校验。
 - 标签注释即发布说明，写清楚改了什么。
