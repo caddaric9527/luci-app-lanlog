@@ -70,7 +70,7 @@
 
 ```sh
 wget -O /tmp/lanlog.run \
-  https://github.com/caddaric9527/lanlog/releases/latest/download/lanlog-1.1.0.run
+  https://github.com/caddaric9527/lanlog/releases/latest/download/lanlog-1.1.1.run
 sh /tmp/lanlog.run
 ```
 
@@ -89,10 +89,10 @@ sh /tmp/lanlog.run
 
 ```sh
 # OpenWrt 24.10 及更早（opkg）
-opkg install lanlog_1.1.0_all.ipk luci-app-lanlog_1.1.0_all.ipk
+opkg install lanlog_1.1.1_all.ipk luci-app-lanlog_1.1.1_all.ipk
 
 # OpenWrt 25.12+（apk-tools 3，未签名包需 --allow-untrusted）
-apk add --allow-untrusted lanlog-1.1.0-r1.apk luci-app-lanlog-1.1.0-r1.apk
+apk add --allow-untrusted lanlog-1.1.1-r1.apk luci-app-lanlog-1.1.1-r1.apk
 ```
 
 | 包 | 内容 | 依赖 |
@@ -536,6 +536,6 @@ python3 build/verify-ipk.py dist/lanlog_<版本>_all.ipk --name lanlog \
 注意事项：
 
 - 附件名**必须**保持 `lanlog.tar.gz` —— `get.sh` 依赖 `releases/latest/download/lanlog.tar.gz` 这个固定路径。
-- `.run` 文件名带版本号（`lanlog-1.1.0.run`），Release 说明里的下载链接会拼上当前版本，改版时不需要手改。
+- `.run` 文件名带版本号（`lanlog-1.1.1.run`），Release 说明里的下载链接会拼上当前版本，改版时不需要手改。
 - 只想验证构建不发布，可在 Actions 页面手动触发（`workflow_dispatch`），此时跳过版本比对与发布，但仍会走完整的双格式打包与校验。
 - 标签注释即发布说明，写清楚改了什么。

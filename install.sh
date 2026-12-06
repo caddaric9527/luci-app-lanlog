@@ -216,12 +216,14 @@ uci set lanlog.main.python="$PY"
 # 认证：默认开着，且密码是随机的。
 # 局域网里谁都能打开这个页面看到全家的设备与上网时段，这是默认配置下的真实风险；
 # 代价只是首次访问输一次密码，浏览器会记住。
+PRESERVE_AUTH=0
 if [ "$AUTH_MODE" = "auto" ]; then
 	_cur_u="$(uci -q get lanlog.main.user 2>/dev/null || true)"
 	_cur_p="$(uci -q get lanlog.main.password 2>/dev/null || true)"
 	if [ -n "$_cur_u" ] && [ -n "$_cur_p" ]; then
+		# 已有密码：一个字都不动（重装不能把密码刷成空，否则等于把自己锁在外面）
+		PRESERVE_AUTH=1
 		AUTH_USER="$_cur_u"
-		AUTH_PASS=""
 		echo "==> 已存在认证配置，保持不变（用户名 ${_cur_u}）"
 	else
 		AUTH_USER=admin
@@ -233,8 +235,10 @@ if [ "$AUTH_MODE" = "none" ]; then
 	AUTH_USER=""
 	AUTH_PASS=""
 fi
-uci set lanlog.main.user="$AUTH_USER"
-uci set lanlog.main.password="$AUTH_PASS"
+if [ "$PRESERVE_AUTH" = "0" ]; then
+	uci set lanlog.main.user="$AUTH_USER"
+	uci set lanlog.main.password="$AUTH_PASS"
+fi
 
 # 只读令牌：LuCI「状态 → 设备记录」靠它跨源取数据（仅放行 GET）。
 # 令牌只存在 uci 里，能读 uci 的只有登录 LuCI 的人，权限面没有扩大。
