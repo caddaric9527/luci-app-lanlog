@@ -72,7 +72,7 @@
 
 ```sh
 wget -O /tmp/lanlog.run \
-  https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-1.1.2.run
+  https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-1.1.3.run
 sh /tmp/lanlog.run
 ```
 
@@ -91,10 +91,10 @@ sh /tmp/lanlog.run
 
 ```sh
 # OpenWrt 24.10 及更早（opkg）
-opkg install lanlog_1.1.2_all.ipk luci-app-lanlog_1.1.2_all.ipk
+opkg install lanlog_1.1.3_all.ipk luci-app-lanlog_1.1.3_all.ipk
 
 # OpenWrt 25.12+（apk-tools 3，未签名包需 --allow-untrusted）
-apk add --allow-untrusted lanlog-1.1.2-r1.apk luci-app-lanlog-1.1.2-r1.apk
+apk add --allow-untrusted lanlog-1.1.3-r1.apk luci-app-lanlog-1.1.3-r1.apk
 ```
 
 | 包 | 内容 | 依赖 |
@@ -159,7 +159,7 @@ sh install.sh
 
 - 取数走 lanlog 的 HTTP 接口，凭据是 UCI 里的只读令牌 `lanlog.main.token`（自动生成，只放行 GET）
 - 页面每 10 秒自动刷新；端口值实时读 UCI，改 `lanlog.main.port` 不用动 LuCI 文件
-- 改名、删除设备这类写操作仍要去独立页面：页面底部有「在新窗口打开完整界面」链接
+- 改名、删除设备这类写操作仍要去独立页面：页面底部有「在新窗口打开完整界面」链接，**链接右侧直接标出访问账号与密码**（读 `lanlog.main.user` / `password`），不用再 SSH 上去查
 - LuCI 走 HTTPS 时浏览器不允许页面读 http 接口，页面会提示改用 http 或直接开独立页面
 - 不装 LuCI 包不影响任何功能，Web 界面照常独立使用
 
@@ -538,6 +538,6 @@ python3 build/verify-ipk.py dist/lanlog_<版本>_all.ipk --name lanlog \
 注意事项：
 
 - 附件名**必须**保持 `lanlog.tar.gz` —— `get.sh` 依赖 `releases/latest/download/lanlog.tar.gz` 这个固定路径。
-- `.run` 文件名带版本号（`lanlog-1.1.2.run`），Release 说明里的下载链接会拼上当前版本，改版时不需要手改。
+- `.run` 文件名带版本号（`lanlog-1.1.3.run`），Release 说明里的下载链接会拼上当前版本，改版时不需要手改。
 - 只想验证构建不发布，可在 Actions 页面手动触发（`workflow_dispatch`），此时跳过版本比对与发布，但仍会走完整的双格式打包与校验。
 - 标签注释即发布说明，写清楚改了什么。

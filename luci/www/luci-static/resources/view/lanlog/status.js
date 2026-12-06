@@ -84,6 +84,8 @@ return view.extend({
 	render: function() {
 		var port = uci.get('lanlog', 'main', 'port') || '8765';
 		var token = uci.get('lanlog', 'main', 'token') || '';
+		var user = uci.get('lanlog', 'main', 'user') || '';
+		var pass = uci.get('lanlog', 'main', 'password') || '';
 		var base = 'http://' + window.location.hostname + ':' + port;
 
 		/* lanlog 只提供 http；LuCI 走 https 时浏览器不允许页面发跨源 http 请求 */
@@ -229,6 +231,28 @@ return view.extend({
 			});
 		}
 
+		/* 完整界面是另一个端口上的独立服务，凭据存在 uci 里 —— 直接摆出来，
+		 * 省得用户为了看一次还得 SSH 上去 uci get。能进这个页面的人本来就有
+		 * 读 lanlog 配置的权限，显示密码没有扩大权限面。 */
+		var loginEl;
+
+		if (user && pass) {
+			loginEl = E('span', {}, [
+				'　账号：',
+				E('code', { 'style': 'user-select:all' }, user + ' / ' + pass)
+			]);
+		}
+		else if (user) {
+			loginEl = E('span', {}, [
+				'　账号：',
+				E('code', { 'style': 'user-select:all' }, user),
+				'（未设密码）'
+			]);
+		}
+		else {
+			loginEl = E('span', {}, '　未启用访问认证，局域网内任何人都能打开');
+		}
+
 		var root = E('div', {}, [
 			noticeEl,
 			E('div', { 'class': 'cbi-section' }, [
@@ -272,7 +296,8 @@ return view.extend({
 				E('p', { 'class': 'cbi-section-descr' }, [
 					E('a', { 'href': base + '/', 'target': '_blank', 'rel': 'noopener noreferrer' },
 						'在新窗口打开完整界面'),
-					'（需要用户名与密码；改名、删除设备在那里操作）'
+					loginEl,
+					'（改名、删除设备在那里操作）'
 				])
 			])
 		]);
