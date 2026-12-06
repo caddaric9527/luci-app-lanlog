@@ -186,7 +186,7 @@ uci set lanlog.main.password='' && uci commit lanlog && /etc/init.d/lanlog resta
 ```sh
 uci set lanlog.main.host='127.0.0.1' && uci commit lanlog && /etc/init.d/lanlog restart
 # 从自己电脑建隧道，再开 http://127.0.0.1:8765
-ssh -L 8765:127.0.0.1:8765 root@192.168.100.1
+ssh -L 8765:127.0.0.1:8765 root@192.168.1.1   # 192.168.1.1 换成你自己的路由器地址
 ```
 
 这种模式下 LuCI 状态页会提示连不上 —— 端口只在路由器本机可达，浏览器在你电脑上，够不到。
@@ -197,7 +197,7 @@ ssh -L 8765:127.0.0.1:8765 root@192.168.100.1
 uci add firewall rule
 uci set firewall.@rule[-1].name='lanlog-allow'
 uci set firewall.@rule[-1].src='lan'
-uci set firewall.@rule[-1].src_ip='192.168.100.137'
+uci set firewall.@rule[-1].src_ip='192.168.1.100'   # 只放行这一台设备，换成你自己的客户端 IP
 uci set firewall.@rule[-1].proto='tcp'
 uci set firewall.@rule[-1].dest_port='8765'
 uci set firewall.@rule[-1].target='ACCEPT'
@@ -209,7 +209,7 @@ uci commit firewall && /etc/init.d/firewall restart
 ### 3. 验证是否生效
 
 ```sh
-B=http://192.168.100.1:8765
+B=http://192.168.1.1:8765   # 换成你自己的路由器地址
 curl -s -o /dev/null -w '%{http_code}\n' $B/                   # 200，页面公开（要显示密码框）
 curl -s -o /dev/null -w '%{http_code}\n' $B/api/summary        # 401，数据需登录
 
