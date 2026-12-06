@@ -21,15 +21,17 @@ lanlog - iStoreOS / OpenWrt 设备连接与断开时间记录
   LANLOG_INTERVAL      采集周期（秒），默认 10
   LANLOG_OFFLINE_GRACE 离线判定宽限（秒），默认 60
   LANLOG_SESSION_RETENTION 会话保留（天），默认 90
-  LANLOG_USER / LANLOG_PASS  HTTP Basic 认证（可选）
+  LANLOG_PASS           访问密码（可选）。设了就要求先在网页上输密码登录，
+                        不设则局域网内任何人都能打开。没有用户名，只要密码
+  LANLOG_SESSION_DAYS   登录有效期（天），默认 30
   LANLOG_TOKEN          只读令牌：?t=<token> 可读数据（LuCI 状态页用），
-                        不能用于 POST，校验失败仍回落到 Basic
+                        不能用于 POST
   LANLOG_MOCK=1        模拟数据源，用于本地调试
 """
 
-import base64
 import errno
 import glob
+import hashlib
 import hmac
 import json
 import os
@@ -46,7 +48,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
 
-VERSION = "1.1.4"
+VERSION = "1.2.0"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 
@@ -66,14 +68,22 @@ INTERVAL = max(3, env_int("LANLOG_INTERVAL", 10))
 OFFLINE_GRACE = max(0, env_int("LANLOG_OFFLINE_GRACE", 60))
 SESSION_RETENTION_D = env_int("LANLOG_SESSION_RETENTION", 90)
 MOCK = os.environ.get("LANLOG_MOCK", "") == "1"
-AUTH_USER = os.environ.get("LANLOG_USER", "")
+# 访问密码：留空 = 不认证。没有用户名，登录页只要密码。
 AUTH_PASS = os.environ.get("LANLOG_PASS", "")
 # 只读令牌：给 LuCI 状态页用。页面跑在 http://<路由器>/ 上，去取
-# http://<路由器>:8765/ 的数据属于跨源请求，浏览器不会带上 Basic 凭据，
-# 又没有 LuCI 的会话 cookie 可用，所以用一个只存在路由器 uci 里的
-# 令牌替代：能读 uci 的只有登录 LuCI 的人，权限面没有扩大。
-# 令牌仅放行 GET，改数据仍必须 Basic。
+# http://<路由器>:8765/ 的数据属于跨源请求，浏览器不会带上 Cookie，
+# 也没有 LuCI 的会话可用，所以用一个只存在路由器 uci 里的令牌替代：
+# 能读 uci 的只有登录 LuCI 的人，权限面没有扩大。
+# 令牌仅放行 GET，改数据仍必须登录。
 AUTH_TOKEN = os.environ.get("LANLOG_TOKEN", "")
+COOKIE_NAME = "lanlog_sid"
+SESSION_DAYS = max(1, env_int("LANLOG_SESSION_DAYS", 30))
+# 会话票据的签名密钥由密码派生：改一次密码，所有旧 Cookie 立刻失效，
+# 不用额外维护一张会话表（路由器上没有 redis，也不值得为它建表）。
+_SESSION_KEY = hashlib.sha256(
+    ("lanlog-session\0%s\0%s\0%s" % (AUTH_PASS, AUTH_TOKEN, VERSION)).encode("utf-8")
+).digest()
+
 
 MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
 RE_STATION = re.compile(r"^Station\s+([0-9a-fA-F:]{17})")
@@ -449,6 +459,34 @@ class Collector(threading.Thread):
             log("清理历史会话 %d 条" % removed)
 
 
+# ---------------------------------------------------------------- 会话票据
+# 格式：<过期时间戳>.<HMAC>。无状态、可自校验，重启服务不影响已发的票；
+# 只有改密码或改令牌会让它们全部失效（签名密钥由这两者派生）。
+
+def new_session(ttl):
+    exp = "%d" % (int(time.time()) + ttl)
+    sig = hmac.new(_SESSION_KEY, exp.encode("ascii"), hashlib.sha256).hexdigest()
+    return "%s.%s" % (exp, sig)
+
+
+def session_ok(value):
+    if not value or "." not in value:
+        return False
+    exp, sig = value.split(".", 1)
+    try:
+        if int(exp) < time.time():
+            return False
+    except ValueError:
+        return False
+    want = hmac.new(_SESSION_KEY, exp.encode("ascii"), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(want, sig)
+
+
+def set_cookie(value, max_age):
+    return {"Set-Cookie": "%s=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Lax"
+            % (COOKIE_NAME, value, max_age)}
+
+
 # ---------------------------------------------------------------- HTTP 服务
 
 MIME = {
@@ -506,25 +544,59 @@ class Handler(BaseHTTPRequestHandler):
         except TypeError:
             return False
 
+    def _cookie_sid(self):
+        """从 Cookie 头里取会话票据。不引 http.cookies：精简固件未必带那个模块，
+        而这里的格式是固定的 name=value，手解更省事。"""
+        raw = self.headers.get("Cookie", "")
+        for part in raw.split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == COOKIE_NAME:
+                return v.strip()
+        return ""
+
     def _auth_ok(self, allow_token=True):
         self._via_token = False
         if allow_token and self._token_ok():
             self._via_token = True
             return True
-        if not AUTH_USER:
+        # 没设密码 = 不认证。只设了密码而没有用户名，是因为登录页只要密码：
+        # HTTP Basic 的账号框删不掉，浏览器原生弹框又丑又会被记住，
+        # 所以改用「一个密码 + 签名 Cookie」。
+        if not AUTH_PASS:
             return True
-        hdr = self.headers.get("Authorization", "")
-        if not hdr.startswith("Basic "):
-            return False
-        try:
-            raw = base64.b64decode(hdr[6:]).decode("utf-8")
-        except Exception:
-            return False
-        return raw == "%s:%s" % (AUTH_USER, AUTH_PASS)
+        return session_ok(self._cookie_sid())
 
     def _deny(self):
-        self._send(401, json.dumps({"error": "unauthorized"}),
-                   extra={"WWW-Authenticate": 'Basic realm="lanlog"'})
+        # 不要回 WWW-Authenticate：带了它浏览器就会弹原生登录框，
+        # 前端自绘的密码页就没机会出现。
+        self._send(401, json.dumps({"error": "unauthorized"}))
+
+    def _login(self, body):
+        pw = str(body.get("password") or "")
+        if not AUTH_PASS:
+            return self._json({"ok": True, "auth": False})
+        try:
+            good = hmac.compare_digest(pw, AUTH_PASS)
+        except TypeError:
+            good = False
+        if not good:
+            # 明文 HTTP 上挡不住嗅探，但至少别让脚本每秒试上千次
+            time.sleep(0.8)
+            return self._json({"error": "bad password"}, 401)
+        ttl = SESSION_DAYS * 86400
+        log("密码登录成功 %s" % self.client_peer())
+        return self._send(200, json.dumps({"ok": True, "days": SESSION_DAYS}),
+                          extra=set_cookie(new_session(ttl), ttl))
+
+    def _logout(self):
+        return self._send(200, json.dumps({"ok": True}),
+                          extra=set_cookie("", 0))
+
+    def client_peer(self):
+        try:
+            return self.client_address[0]
+        except Exception:
+            return "?"
 
     def do_OPTIONS(self):
         # 预检请求不带凭据，直接放行 OPTIONS 本身，真正的关卡在 GET / POST
@@ -535,27 +607,32 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- 路由
     def do_GET(self):
-        if not self._auth_ok():
-            return self._deny()
         u = urlparse(self.path)
         path = u.path
         q = parse_qs(u.query)
         try:
+            # 健康检查公开：只回版本与开关，不含任何设备数据。装/排障时不必
+            # 先登录（install.sh 的探活、LuCI 页面判断是否要登录都用它）。
+            if path == "/api/health":
+                return self._json(self.health())
+            if path.startswith("/api/") and not self._auth_ok():
+                return self._deny()
             if path.startswith("/api/"):
                 return self._api(path, q)
+            # 静态资源不设防：前端要先把密码页本身取下来，才能让用户输密码。
+            # 页面里没有任何数据，数据全在 /api/ 后面。
             return self._static(path)
         except Exception as e:
             log("请求异常 %s: %r" % (path, e))
             return self._json({"error": str(e)}, 500)
 
     def do_POST(self):
-        # 令牌只读：写操作必须 Basic
-        if not self._auth_ok(allow_token=False):
-            return self._deny()
         u = urlparse(self.path)
         q = parse_qs(u.query)
         try:
             length = int(self.headers.get("Content-Length") or 0)
+            if length > 65536:
+                return self._json({"error": "body too large"}, 413)
             raw = self.rfile.read(length) if length else b""
             body = {}
             if raw:
@@ -564,6 +641,13 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     body = {}
             body.update({k: v[0] for k, v in q.items()})
+            if u.path == "/api/login":
+                return self._login(body)
+            if u.path == "/api/logout":
+                return self._logout()
+            # 令牌只读：写操作必须用密码登录过（Cookie）
+            if not self._auth_ok(allow_token=False):
+                return self._deny()
             return self._post(u.path, body)
         except Exception as e:
             return self._json({"error": str(e)}, 500)
@@ -583,6 +667,11 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, data, MIME.get(ext, "application/octet-stream"))
 
     # ---- API
+    def health(self):
+        return {"ok": True, "version": VERSION, "mock": MOCK,
+                "lan": LAN_IFACE, "interval": INTERVAL, "grace": OFFLINE_GRACE,
+                "auth": bool(AUTH_PASS), "session_days": SESSION_DAYS}
+
     def _api(self, path, q):
         if path == "/api/summary":
             return self._json(self.api_summary())
@@ -596,10 +685,6 @@ class Handler(BaseHTTPRequestHandler):
             if not MAC_RE.match(mac):
                 return self._json({"error": "bad mac"}, 400)
             return self._json({"sessions": self.api_sessions(mac)})
-        if path == "/api/health":
-            return self._json({"ok": True, "version": VERSION, "mock": MOCK,
-                               "lan": LAN_IFACE, "interval": INTERVAL,
-                               "grace": OFFLINE_GRACE})
         return self._json({"error": "not found"}, 404)
 
     def _post(self, path, body):

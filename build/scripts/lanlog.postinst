@@ -13,17 +13,18 @@ if [ -z "${IPKG_INSTROOT:-}" ]; then
 			uci set lanlog.main.token="$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 24)"
 			_changed=1
 		fi
-		# 首次安装没有密码：生成随机密码，别让局域网裸奔
-		if [ -z "$(uci -q get lanlog.main.user 2>/dev/null)" ]; then
+		# 首次安装没有密码：生成随机密码，别让局域网裸奔。
+		# 1.2.0 起不再有用户名，只看 password
+		if [ -z "$(uci -q get lanlog.main.password 2>/dev/null)" ]; then
 			_pw="$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)"
-			uci set lanlog.main.user='admin'
 			uci set lanlog.main.password="$_pw"
+			uci -q delete lanlog.main.user
 			_changed=1
 			echo ""
-			echo "  lanlog: 已开启访问认证，用户名 admin，密码 ${_pw}"
+			echo "  lanlog: 已开启访问认证（网页只要密码，无用户名），密码 ${_pw}"
 			echo "  lanlog: 密码只显示这一次，随时可查：uci get lanlog.main.password"
 			echo "  lanlog: 不需要密码则执行："
-			echo "  lanlog:   uci set lanlog.main.user=''; uci set lanlog.main.password=''; uci commit lanlog"
+			echo "  lanlog:   uci set lanlog.main.password=''; uci commit lanlog"
 			echo ""
 		fi
 		if [ "$_changed" = "1" ]; then

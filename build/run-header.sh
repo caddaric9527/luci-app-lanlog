@@ -19,6 +19,7 @@ usage() {
 用法: sh lanlog-<版本>.run [选项]
 
   --port <端口>   指定 Web 端口（默认沿用配置 / 8765）
+  --password <密码> 指定访问密码（网页只输密码，没有用户名）
   --no-luci       不安装 LuCI 入口（只装后端服务）
   --no-auth       不设访问密码（局域网内任何人都能看记录）
   --files         跳过包管理器，直接覆盖文件安装
@@ -29,12 +30,14 @@ EOF
 [ "$(id -u)" = "0" ] || die "请用 root 运行"
 
 PORT=""
+PASSWORD=""
 WANT_LUCI=1
 FILES_ONLY=0
 NO_AUTH=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--port)      [ $# -ge 2 ] || die "--port 需要参数"; PORT="$2"; shift 2 ;;
+	--password)  [ $# -ge 2 ] || die "--password 需要参数"; PASSWORD="$2"; shift 2 ;;
 	--no-luci)   WANT_LUCI=0; shift ;;
 	--no-auth)   NO_AUTH=1; shift ;;
 	--files)     FILES_ONLY=1; shift ;;
@@ -171,10 +174,19 @@ else
 	fi
 fi
 
-# ---- 认证：默认开（安装时生成随机密码），--no-auth 则显式关掉 ----
+# ---- 认证：默认开（安装时生成随机密码），--password 指定，--no-auth 显式关掉 ----
+if [ -n "$PASSWORD" ] && command -v uci >/dev/null 2>&1; then
+	uci set "lanlog.main.password=$PASSWORD" || true
+	uci -q delete lanlog.main.user
+	uci commit lanlog || true
+	/etc/init.d/lanlog restart >/dev/null 2>&1 || true
+	sleep 1
+	ok "访问密码已设为指定值"
+fi
+
 if [ "$NO_AUTH" = "1" ]; then
-	uci set lanlog.main.user='' || true
 	uci set lanlog.main.password='' || true
+	uci -q delete lanlog.main.user
 	uci commit lanlog || true
 	/etc/init.d/lanlog restart >/dev/null 2>&1 || true
 	sleep 1
@@ -195,9 +207,9 @@ fi
 if [ "$WANT_LUCI" = "1" ]; then
 	printf ' LuCI入口 : 状态 → 设备记录（原生表格，只读令牌取数）\n'
 fi
-_u="$(uci -q get lanlog.main.user 2>/dev/null || true)"
-if [ -n "$_u" ]; then
-	printf ' 认证     : 已开启，用户名 %s（密码：uci get lanlog.main.password）\n' "$_u"
+_p="$(uci -q get lanlog.main.password 2>/dev/null || true)"
+if [ -n "$_p" ]; then
+	printf ' 认证     : 已开启（只需密码，无用户名）  密码：uci get lanlog.main.password\n'
 else
 	printf ' 认证     : 未开启 —— 局域网内任何人都能打开这个页面\n'
 fi

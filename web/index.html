@@ -162,6 +162,41 @@
     background:rgba(251,191,36,.09);border:1px solid rgba(251,191,36,.28);color:#fcd34d}
   .banner.show{display:block}
 
+  /* ---------- 登录（只要密码，没有用户名） ---------- */
+  .gate{
+    position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:20px;
+    background:radial-gradient(760px 440px at 50% -8%,rgba(56,189,248,.12),transparent 60%),var(--bg);
+  }
+  .gate[hidden]{display:none}
+  .gate-card{
+    width:min(344px,100%);background:var(--card);border:1px solid var(--line-strong);
+    border-radius:16px;padding:26px 24px 22px;box-shadow:0 26px 70px rgba(0,0,0,.6);
+  }
+  .gate-card .logo{margin:0 auto 14px}
+  .gate-card h2{font-size:16px;font-weight:650;text-align:center;letter-spacing:.2px}
+  .gate-card .sub{font-size:12px;color:var(--txt-3);text-align:center;margin:5px 0 18px}
+  .gate-card input{
+    width:100%;background:var(--bg-soft);border:1px solid var(--line-strong);border-radius:10px;
+    color:var(--txt);padding:10px 12px;font-size:14px;outline:none;letter-spacing:.06em;
+  }
+  .gate-card input:focus{border-color:rgba(56,189,248,.55);box-shadow:0 0 0 3px rgba(56,189,248,.12)}
+  .gate-card button{
+    width:100%;margin-top:12px;padding:10px;border-radius:10px;cursor:pointer;
+    border:1px solid rgba(56,189,248,.4);background:linear-gradient(180deg,rgba(56,189,248,.24),rgba(56,189,248,.10));
+    color:#d4ecfc;font-size:14px;font-weight:600;
+  }
+  .gate-card button:hover{background:linear-gradient(180deg,rgba(56,189,248,.32),rgba(56,189,248,.16))}
+  .gate-card button:disabled{opacity:.6;cursor:default}
+  .gate-err{min-height:17px;margin-top:10px;font-size:12px;color:#f87171;text-align:center}
+  .gate-card .hint{margin-top:14px;font-size:11px;color:var(--txt-3);text-align:center;line-height:1.6}
+  .gate-card .hint code{
+    display:inline-block;margin-top:3px;padding:1px 5px;border-radius:5px;
+    background:var(--bg-soft);border:1px solid var(--line);color:var(--txt-2);
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px;
+  }
+  .pill.out{cursor:pointer;background:transparent;color:var(--txt-3);font:inherit;font-size:12px}
+  .pill.out:hover{color:var(--txt-2);border-color:var(--line-strong)}
+
   @media (max-width:1080px){
     .grid{grid-template-columns:1fr}
     .side{position:static}
@@ -206,6 +241,7 @@ if (/[?&]embed=1(&|$)/.test(location.search)) document.body.classList.add('embed
     </div>
     <div class="spacer"></div>
     <div class="pill"><span class="dot" id="liveDot"></span><span id="liveTxt">连接中…</span></div>
+    <button class="pill out" id="btnLogout" hidden>退出登录</button>
     <div class="pill">每 5 秒刷新</div>
   </header>
 
@@ -295,6 +331,27 @@ if (/[?&]embed=1(&|$)/.test(location.search)) document.body.classList.add('embed
   </div>
 </aside>
 
+<!-- 登录层：只要密码。放在这里而不是服务端 401 弹框，是因为 HTTP Basic
+     的账号框在浏览器里删不掉，而数据确实是登录后才能看的。 -->
+<div class="gate" id="gate" hidden>
+  <form class="gate-card" id="gateForm">
+    <div class="logo">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.9" stroke-linecap="round">
+        <path d="M2 8.5a15 15 0 0 1 20 0"/><path d="M5 12.5a10 10 0 0 1 14 0"/>
+        <path d="M8.5 16.5a5 5 0 0 1 7 0"/><circle cx="12" cy="20" r="1.1" fill="#38bdf8" stroke="none"/>
+      </svg>
+    </div>
+    <h2>lanlog</h2>
+    <div class="sub">请输入访问密码</div>
+    <input id="gatePw" type="password" placeholder="访问密码" autocomplete="current-password"
+           autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button id="gateBtn" type="submit">进入</button>
+    <div class="gate-err" id="gateErr"></div>
+    <div class="hint">登录状态保留 30 天，忘记密码可在路由器上执行<br>
+      <code>/etc/init.d/lanlog reset_password</code></div>
+  </form>
+</div>
+
 <script>
 (function(){
   "use strict";
@@ -342,15 +399,85 @@ if (/[?&]embed=1(&|$)/.test(location.search)) document.body.classList.add('embed
     return head + " → " + (sameDay ? "" : when(b) + " ") + hhmm(b);
   }
   function getJSON(url){
-    return fetch(url, {cache:"no-store"}).then(function(r){
-      if(!r.ok) throw new Error("HTTP " + r.status);
+    return fetch(url, {cache:"no-store", credentials:"same-origin"}).then(function(r){
+      if(!r.ok){
+        var e = new Error("HTTP " + r.status);
+        e.status = r.status;
+        throw e;
+      }
       return r.json();
     });
   }
   function postJSON(url, data){
-    return fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)})
-      .then(function(r){ return r.json(); });
+    return fetch(url, {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(data),
+      credentials:"same-origin"
+    }).then(function(r){
+      if(r.status === 401){ showGate("登录已过期，请重新输入密码"); throw new Error("HTTP 401"); }
+      if(!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
   }
+
+  /* ---------------- 登录 ---------------- */
+  var gated = false;
+
+  function showGate(msg){
+    gated = true;
+    $("gate").hidden = false;
+    $("gateErr").textContent = msg || "";
+    $("liveDot").className = "dot off";
+    $("liveTxt").textContent = "未登录";
+    setTimeout(function(){ $("gatePw").focus(); }, 30);
+  }
+  function hideGate(){
+    gated = false;
+    $("gate").hidden = true;
+    $("gatePw").value = "";
+    $("gateErr").textContent = "";
+  }
+
+  $("gateForm").addEventListener("submit", function(ev){
+    ev.preventDefault();
+    var pw = $("gatePw").value;
+    if(!pw) return;
+    $("gateBtn").disabled = true;
+    $("gateBtn").textContent = "验证中…";
+    $("gateErr").textContent = "";
+    fetch("/api/login", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({password:pw}),
+      credentials:"same-origin",
+      cache:"no-store"
+    }).then(function(r){
+      if(r.status === 401) throw new Error("密码不对");
+      if(!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function(){
+      hideGate();
+      failures = 0;
+      refresh();
+    }).catch(function(e){
+      $("gatePw").select();
+      $("gateErr").textContent = (e && e.message) || "登录失败";
+    }).finally(function(){
+      $("gateBtn").disabled = false;
+      $("gateBtn").textContent = "进入";
+    });
+  });
+
+  $("btnLogout").addEventListener("click", function(){
+    fetch("/api/logout", {method:"POST", credentials:"same-origin", cache:"no-store"})
+      .then(function(){ showGate("已退出登录"); });
+  });
+
+  /* 是否显示「退出登录」：/api/health 是公开接口，顺带告诉我们有没有设密码 */
+  fetch("/api/health", {cache:"no-store"}).then(function(r){ return r.json(); })
+    .then(function(h){ if(h && h.auth) $("btnLogout").hidden = false; })
+    .catch(function(){});
 
   var ICON_WIFI = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 8.5a15 15 0 0 1 20 0"/><path d="M5 12.5a10 10 0 0 1 14 0"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><circle cx="12" cy="20" r=".9" fill="currentColor" stroke="none"/></svg>';
   var ICON_ETH = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="12" rx="2"/><path d="M7 11v2M11 11v2M15 11v2"/></svg>';
@@ -486,6 +613,7 @@ if (/[?&]embed=1(&|$)/.test(location.search)) document.body.classList.add('embed
   /* ---------------- 主循环 ---------------- */
   var failures = 0;
   function refresh(){
+    if(gated) return;
     Promise.all([getJSON("/api/summary"), getJSON("/api/devices"), getJSON("/api/events?limit=60")])
       .then(function(res){
         failures = 0;
@@ -504,7 +632,8 @@ if (/[?&]embed=1(&|$)/.test(location.search)) document.body.classList.add('embed
           if(m) openDevice(m);
         }
       })
-      .catch(function(){
+      .catch(function(e){
+        if(e && e.status === 401){ showGate(); return; }
         failures++;
         $("liveDot").className = "dot off";
         $("liveTxt").textContent = failures > 2 ? "连接中断，重试中…" : "读取失败";

@@ -64,7 +64,7 @@
 
 三种方式任选，装完都能直接访问 Web 界面；装了 LuCI 的机器还会在 **状态 → 设备记录** 多一个入口。
 
-> 首次安装会**自动开启访问认证并生成随机密码**，密码在安装输出里打印一次（用户 `admin`）。查看：`uci get lanlog.main.password`；不想要密码加 `--no-auth`。
+> 首次安装会**自动开启密码保护并生成随机密码**，密码在安装输出里打印一次。查看：`uci get lanlog.main.password`；不想要密码加 `--no-auth`。网页登录**只要密码、不要用户名**，输对了记 30 天。
 
 ### 单文件安装包 `.run`（推荐）
 
@@ -72,13 +72,14 @@
 
 ```sh
 wget -O /tmp/lanlog.run \
-  https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-1.1.4.run
+  https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-1.2.0.run
 sh /tmp/lanlog.run
 ```
 
 | 参数 | 说明 |
 |---|---|
 | `--port 9000` | 指定 Web 端口 |
+| `--password 'xxx'` | 指定访问密码（网页只输密码，没有用户名） |
 | `--no-luci` | 只装后端，不加 LuCI 入口 |
 | `--no-auth` | 不设密码（局域网内任何人都能看记录） |
 | `--files` | 跳过包管理器，直接覆盖文件安装 |
@@ -91,10 +92,10 @@ sh /tmp/lanlog.run
 
 ```sh
 # OpenWrt 24.10 及更早（opkg）
-opkg install lanlog_1.1.4_all.ipk luci-app-lanlog_1.1.4_all.ipk
+opkg install lanlog_1.2.0_all.ipk luci-app-lanlog_1.2.0_all.ipk
 
 # OpenWrt 25.12+（apk-tools 3，未签名包需 --allow-untrusted）
-apk add --allow-untrusted lanlog-1.1.4-r1.apk luci-app-lanlog-1.1.4-r1.apk
+apk add --allow-untrusted lanlog-1.2.0-r1.apk luci-app-lanlog-1.2.0-r1.apk
 ```
 
 | 包 | 内容 | 依赖 |
@@ -125,7 +126,7 @@ curl -fsSL https://raw.githubusercontent.com/caddaric9527/luci-app-lanlog/main/g
 GET=https://raw.githubusercontent.com/caddaric9527/luci-app-lanlog/main/get.sh
 
 curl -fsSL $GET | sh -s -- --port 9000               # 换端口
-curl -fsSL $GET | sh -s -- --auth admin:123456       # 开启 HTTP Basic 认证
+curl -fsSL $GET | sh -s -- --password 'your-password'  # 指定访问密码（网页只输密码，无用户名）
 curl -fsSL $GET | sh -s -- --mock                    # 模拟数据预览界面
 ```
 
@@ -159,7 +160,7 @@ sh install.sh
 
 - 取数走 lanlog 的 HTTP 接口，凭据是 UCI 里的只读令牌 `lanlog.main.token`（自动生成，只放行 GET）
 - 页面每 10 秒自动刷新；端口值实时读 UCI，改 `lanlog.main.port` 不用动 LuCI 文件
-- 改名、删除设备这类写操作仍要去独立页面：页面底部有「在新窗口打开完整界面」链接，**链接右侧直接标出访问账号与密码**（读 `lanlog.main.user` / `password`），不用再 SSH 上去查
+- 改名、删除设备这类写操作仍要去独立页面：页面底部有「在新窗口打开完整界面」链接，**链接右侧直接标出访问密码**（读 `lanlog.main.password`），不用再 SSH 上去查
 - 密码后面跟着「**重置密码**」按钮：点一下生成 16 位随机密码、写进 UCI 并重启服务，新密码立刻显示在页面上。等价的命令行是 `/etc/init.d/lanlog reset_password`
 - LuCI 侧只被授权执行 `reset_password` 这一条命令（见 `acl.d/luci-app-lanlog.json`），不能读改其他配置
 - LuCI 走 HTTPS 时浏览器不允许页面读 http 接口，页面会提示改用 http 或直接开独立页面
@@ -208,8 +209,7 @@ sh uninstall.sh -p     # 连数据一起删除
 | `lanlog.main.lan` | `br-lan` | LAN 网桥名（iStoreOS 默认 `br-lan`） |
 | `lanlog.main.interval` | `10` | 采集周期（秒），最小 3 |
 | `lanlog.main.offline_grace` | `60` | 离线判定宽限（秒），避免漫游抖动误判 |
-| `lanlog.main.user` | `admin` | HTTP Basic 用户名；**首次安装自动生成随机密码**，留空则关闭认证 |
-| `lanlog.main.password` | 随机 | HTTP Basic 密码；不要含空格（服务脚本按空格分词）。查看：`uci get lanlog.main.password` |
+| `lanlog.main.password` | 随机 | 访问密码；**首次安装自动生成 16 位随机密码**，留空则关闭认证。只要密码，没有用户名。不要含空格（服务脚本按空格分词）。查看：`uci get lanlog.main.password` |
 | `lanlog.main.token` | 随机 | 只读令牌，供 LuCI 状态页取数（仅 GET）；留空则状态页无法取数据 |
 | `lanlog.main.mock` | `0` | `1` = 使用模拟数据（调试用） |
 | `lanlog.main.python` | `/usr/bin/python3` | 解释器路径，由 `install.sh` 写入；失效时回退到 PATH 中的 `python3` |
@@ -228,32 +228,33 @@ uci commit lanlog
 /etc/init.d/lanlog restart                # 重启
 /etc/init.d/lanlog reset_password         # 重置访问密码，新的打印到屏幕（LuCI 那个按钮走的就是它）
 logread -e lanlog                         # 查看上下线日志
-wget -qO- http://127.0.0.1:8765/api/health  # 健康检查（开了认证要加 --user=用户名 --password=密码）
+wget -qO- http://127.0.0.1:8765/api/health  # 健康检查（公开接口，不认证，只回版本与开关）
 sqlite3 /etc/lanlog/lanlog.db '.tables' # 直接看库（需装 sqlite3-cli）
 ```
 
 ## 隐私与访问控制
 
-记录的是「谁在什么时间连上网、在线多久」——设备名单加作息规律，等于把全家的生活节奏摊开。所以**首装会自动开启 Basic 认证并生成随机密码**，安装结束时会打印一次（`uci get lanlog.main.password` 随时可查）。
+记录的是「谁在什么时间连上网、在线多久」——设备名单加作息规律，等于把全家的生活节奏摊开。所以**首装会自动开启密码保护并生成随机密码**，安装结束时会打印一次（`uci get lanlog.main.password` 随时可查）。
+
+登录只要密码，**没有用户名**——打开页面就是一个密码框，输对了记 30 天，之后打开直接看。右上角「退出登录」可以立刻结束这个状态。
 
 不想要密码也可以，但那意味着同一局域网内任何设备只要知道地址就能看全部记录：
 
 ```sh
-uci set lanlog.main.user=''; uci set lanlog.main.password=''
+uci set lanlog.main.password=''
 uci commit lanlog && /etc/init.d/lanlog restart
 ```
 
-注意 Basic 认证走的是 **HTTP 明文**，局域网内能抓包的人可以看到凭据。它挡的是「随手点开看一眼」，挡不住专业嗅探 —— 密码别和别处复用。要更强的隔离，用下面第 2、3 种。
+注意密码是走 **HTTP 明文**提交的，局域网内能抓包的人可以看到。它挡的是「随手点开看一眼」，挡不住专业嗅探 —— 密码别和别处复用，也别设成一两位。要更强的隔离，用下面第 2、3 种。
 
 ### 1. 改密码
 
 ```sh
-uci set lanlog.main.user='admin'
 uci set lanlog.main.password='换成一个长密码'
 uci commit lanlog && /etc/init.d/lanlog restart
 ```
 
-浏览器首次访问会弹登录框，之后自动带凭据；所有路径都受保护，包括 `/api/`。安装时也能一次设好：`sh install.sh --auth admin:你的密码`。
+浏览器下次打开会要求重新输密码（改密码会让所有已登录的会话立即失效）。安装时也能一次设好：`sh install.sh --password '你的密码'`。忘了密码不用慌，在路由器上跑 `/etc/init.d/lanlog reset_password` 会生成新密码并打印出来。
 
 ### 2. 只监听回环（最严）
 
@@ -291,9 +292,15 @@ uci commit firewall && /etc/init.d/firewall restart
 ### 怎么确认生效
 
 ```sh
-# 不带凭据应当 401，带凭据 200
-curl -s -o /dev/null -w '%{http_code}\n' http://192.168.100.1:8765/
-curl -s -o /dev/null -w '%{http_code}\n' -u admin:你的密码 http://192.168.100.1:8765/
+# 页面本身公开（要能显示密码框），数据接口需要登录：不带 Cookie 应 401
+curl -s -o /dev/null -w '%{http_code}\n' http://192.168.100.1:8765/                       # 200
+curl -s -o /dev/null -w '%{http_code}\n' http://192.168.100.1:8765/api/summary             # 401
+
+# 用密码换 Cookie，再带着它读
+P="$(uci get lanlog.main.password)"
+curl -s -c /tmp/ll.jar -o /dev/null -w '%{http_code}\n' -X POST \
+  -d "{\"password\":\"$P\"}" http://192.168.100.1:8765/api/login                          # 200
+curl -s -b /tmp/ll.jar -o /dev/null -w '%{http_code}\n' http://192.168.100.1:8765/api/summary   # 200
 
 # 只读令牌：能读、不能写
 T="$(uci get lanlog.main.token)"
@@ -312,7 +319,9 @@ uci commit lanlog && /etc/init.d/lanlog restart
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/health` | 版本、是否 mock、采集周期；用于健康检查 |
+| GET | `/api/health` | 版本、是否 mock、采集周期、是否设了密码；**公开，不需认证** |
+| POST | `/api/login` | `{"password":".."}` 换登录 Cookie（有效期 30 天） |
+| POST | `/api/logout` | 清除登录 Cookie |
 | GET | `/api/summary` | 在线数、今日上/下线次数、新增设备数 |
 | GET | `/api/devices` | 设备列表（在线状态、接入方式、会话时长） |
 | GET | `/api/events?limit=60` | 上下线事件流 |
@@ -320,7 +329,13 @@ uci commit lanlog && /etc/init.d/lanlog restart
 | POST | `/api/alias` | `{"mac":"..","alias":"客厅电视"}` 设置别名 |
 | POST | `/api/forget` | `{"mac":".."}` 删除该设备全部记录 |
 
-开启认证后所有请求需带 `Authorization: Basic ...`（`/api/health` 同样受保护）。
+认证是「一个密码 + 签名 Cookie」：`POST /api/login` 成功后服务端回一个 `lanlog_sid`（HttpOnly，30 天），之后浏览器自动带上。Cookie 的签名密钥由密码派生，所以改密码会让所有旧 Cookie 立即失效。
+
+例外有三处：
+
+- `/api/health` 公开 —— 只回版本与开关，装机和排障时不必先登录。
+- 静态文件（页面本身）公开 —— 不然连密码框都加载不出来。数据全在 `/api/` 后面。
+- `?t=<只读令牌>` 可以读 GET 接口，供 LuCI 跨源取数；**令牌不能用于 POST**，写操作必须用密码登录过。
 
 ## 工作原理
 
@@ -541,6 +556,6 @@ python3 build/verify-ipk.py dist/lanlog_<版本>_all.ipk --name lanlog \
 注意事项：
 
 - 附件名**必须**保持 `lanlog.tar.gz` —— `get.sh` 依赖 `releases/latest/download/lanlog.tar.gz` 这个固定路径。
-- `.run` 文件名带版本号（`lanlog-1.1.4.run`），Release 说明里的下载链接会拼上当前版本，改版时不需要手改。
+- `.run` 文件名带版本号（`lanlog-1.2.0.run`），Release 说明里的下载链接会拼上当前版本，改版时不需要手改。
 - 只想验证构建不发布，可在 Actions 页面手动触发（`workflow_dispatch`），此时跳过版本比对与发布，但仍会走完整的双格式打包与校验。
 - 标签注释即发布说明，写清楚改了什么。

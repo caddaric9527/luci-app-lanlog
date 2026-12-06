@@ -14,7 +14,7 @@ PYTHON=/usr/bin/python3
 start_service() {
 	config_load lanlog
 
-	local enabled port host lan interval grace user passwd token mock pybin
+	local enabled port host lan interval grace passwd token mock pybin
 	config_get_bool enabled main enabled 1
 	if [ "$enabled" != "1" ]; then
 		logger -t lanlog "已禁用，跳过启动"
@@ -26,7 +26,6 @@ start_service() {
 	config_get lan         main lan           br-lan
 	config_get interval    main interval      10
 	config_get grace       main offline_grace 60
-	config_get user        main user          ""
 	config_get passwd      main password      ""
 	config_get token       main token         ""
 	config_get mock        main mock          0
@@ -59,8 +58,9 @@ start_service() {
 	if [ "$mock" = "1" ]; then
 		_env="$_env LANLOG_MOCK=1"
 	fi
-	if [ -n "$user" ]; then
-		_env="$_env LANLOG_USER=$user LANLOG_PASS=$passwd"
+	# 只设密码，没有用户名：网页登录页只要密码
+	if [ -n "$passwd" ]; then
+		_env="$_env LANLOG_PASS=$passwd"
 	fi
 	# 只读令牌：LuCI 状态页跨源取数据时用它，仅放行 GET
 	if [ -n "$token" ]; then
@@ -91,12 +91,7 @@ stop_service() {
 extra_command "reset_password" "Reset the web password and restart"
 
 reset_password() {
-	local pw cur_user
-
-	cur_user="$(uci -q get lanlog.main.user 2>/dev/null || true)"
-	if [ -z "$cur_user" ]; then
-		cur_user=admin
-	fi
+	local pw
 
 	pw="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)"
 	if [ ${#pw} -ne 16 ]; then
@@ -104,13 +99,14 @@ reset_password() {
 		return 1
 	fi
 
-	uci -q set lanlog.main.user="$cur_user" || return 1
 	uci -q set lanlog.main.password="$pw" || return 1
+	# 1.2.0 起不再有用户名；顺手把旧配置里的 user 清掉，免得看着困惑
+	uci -q delete lanlog.main.user
 	uci -q commit lanlog || return 1
 
 	# 密码只在进程启动时读进环境变量，不重启不生效
 	/etc/init.d/lanlog restart >/dev/null 2>&1
 
-	logger -t lanlog "访问密码已重置（用户 ${cur_user}）"
+	logger -t lanlog "访问密码已重置"
 	printf '%s\n' "$pw"
 }

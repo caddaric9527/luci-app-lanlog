@@ -3,10 +3,10 @@
 # Copyright (c) 2026 caddaric <https://github.com/caddaric9527>
 # lanlog 一键安装（iStoreOS / OpenWrt）
 # 用法：
-#   sh install.sh                 # 默认端口 8765
-#   sh install.sh --port 9000     # 指定端口
-#   sh install.sh --mock          # 演示数据模式
-#   sh install.sh --auth admin:pass   # 指定 HTTP Basic 认证的账号密码
+#   sh install.sh                     # 默认端口 8765
+#   sh install.sh --port 9000         # 指定端口
+#   sh install.sh --mock              # 演示数据模式
+#   sh install.sh --password 你的密码  # 指定访问密码（网页只要密码，没有用户名）
 #   sh install.sh --no-auth           # 不设密码（局域网内任何人都能看记录）
 # 默认行为：首次安装自动生成 16 位随机密码并打印一次，已设过则保持不变
 set -e
@@ -17,9 +17,8 @@ INIT=/etc/init.d/lanlog
 CONF=/etc/config/lanlog
 PORT=8765
 MOCK=0
-AUTH_USER=""
 AUTH_PASS=""
-# auto = 默认（没设过密码就随机生成）；given = --auth 指定；none = --no-auth
+# auto = 默认（没设过密码就随机生成）；given = 命令行指定；none = --no-auth
 AUTH_MODE=auto
 FRESH_PASS=0
 
@@ -124,9 +123,11 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 		--port) PORT="$2"; shift 2 ;;
 		--mock) MOCK=1; shift ;;
-		--auth) AUTH_USER="${2%%:*}"; AUTH_PASS="${2#*:}"; AUTH_MODE=given; shift 2 ;;
+		--password) AUTH_PASS="$2"; AUTH_MODE=given; shift 2 ;;
+		# 兼容旧写法 --auth 用户名:密码 —— 1.2.0 起不再有用户名，只取冒号后面那段
+		--auth) AUTH_PASS="${2#*:}"; AUTH_MODE=given; shift 2 ;;
 		--no-auth) AUTH_MODE=none; shift ;;
-		-h|--help) sed -n '5,9p' "$0"; exit 0 ;;
+		-h|--help) sed -n '5,10p' "$0"; exit 0 ;;
 		*) echo "未知参数：$1"; exit 1 ;;
 	esac
 done
@@ -215,29 +216,27 @@ uci set lanlog.main.python="$PY"
 
 # 认证：默认开着，且密码是随机的。
 # 局域网里谁都能打开这个页面看到全家的设备与上网时段，这是默认配置下的真实风险；
-# 代价只是首次访问输一次密码，浏览器会记住。
+# 代价只是首次访问输一次密码，之后浏览器记 30 天。
 PRESERVE_AUTH=0
 if [ "$AUTH_MODE" = "auto" ]; then
-	_cur_u="$(uci -q get lanlog.main.user 2>/dev/null || true)"
 	_cur_p="$(uci -q get lanlog.main.password 2>/dev/null || true)"
-	if [ -n "$_cur_u" ] && [ -n "$_cur_p" ]; then
+	if [ -n "$_cur_p" ]; then
 		# 已有密码：一个字都不动（重装不能把密码刷成空，否则等于把自己锁在外面）
 		PRESERVE_AUTH=1
-		AUTH_USER="$_cur_u"
-		echo "==> 已存在认证配置，保持不变（用户名 ${_cur_u}）"
+		AUTH_PASS="$_cur_p"
+		echo "==> 已存在访问密码，保持不变"
 	else
-		AUTH_USER=admin
 		AUTH_PASS="$(rand_str 16)"
 		FRESH_PASS=1
 	fi
 fi
 if [ "$AUTH_MODE" = "none" ]; then
-	AUTH_USER=""
 	AUTH_PASS=""
 fi
 if [ "$PRESERVE_AUTH" = "0" ]; then
-	uci set lanlog.main.user="$AUTH_USER"
 	uci set lanlog.main.password="$AUTH_PASS"
+	# 1.2.0 起没有用户名，旧配置里的 user 顺手清掉
+	uci -q delete lanlog.main.user
 fi
 
 # 只读令牌：LuCI「状态 → 设备记录」靠它跨源取数据（仅放行 GET）。
@@ -367,28 +366,14 @@ LANIP="${LANIP%%/*}"
 [ -n "$LANIP" ] || LANIP="<路由器IP>"
 
 # 精简固件可能既没有 curl 也没有 wget，逐个退化。
-# 开了认证的健康检查必须带凭据，否则 401 会被误判成「进程在跑但无响应」。
+# /api/health 是公开接口（只回版本与开关，不含设备数据），探活不必带密码。
 probe() {
-	_u="$(uci -q get lanlog.main.user 2>/dev/null || true)"
-	_p="$(uci -q get lanlog.main.password 2>/dev/null || true)"
 	if command -v curl >/dev/null 2>&1; then
-		if [ -n "$_u" ]; then
-			curl -fsS -u "${_u}:${_p}" "$1" >/dev/null 2>&1
-		else
-			curl -fsS "$1" >/dev/null 2>&1
-		fi
+		curl -fsS "$1" >/dev/null 2>&1
 	elif command -v wget >/dev/null 2>&1; then
-		if [ -n "$_u" ]; then
-			wget -q -O /dev/null --user="$_u" --password="$_p" "$1" >/dev/null 2>&1
-		else
-			wget -q -O /dev/null "$1" >/dev/null 2>&1
-		fi
+		wget -q -O /dev/null "$1" >/dev/null 2>&1
 	elif command -v uclient-fetch >/dev/null 2>&1; then
-		if [ -n "$_u" ]; then
-			uclient-fetch -q -O /dev/null --user="$_u" --password="$_p" "$1" >/dev/null 2>&1
-		else
-			uclient-fetch -q -O /dev/null "$1" >/dev/null 2>&1
-		fi
+		uclient-fetch -q -O /dev/null "$1" >/dev/null 2>&1
 	else
 		return 2
 	fi
@@ -416,9 +401,8 @@ esac
 
 AUTH_NOTE="未开启 —— 局域网内任何人都能打开这个页面"
 PASS_NOTE=""
-_u="$(uci -q get lanlog.main.user 2>/dev/null || true)"
-if [ -n "$_u" ]; then
-	AUTH_NOTE="已开启，用户名 ${_u}"
+if [ -n "$AUTH_PASS" ]; then
+	AUTH_NOTE="已开启（只需密码，无用户名）"
 	if [ "$FRESH_PASS" = "1" ]; then
 		PASS_NOTE="（本次生成的密码：${AUTH_PASS} —— 只显示这一次）"
 	fi
@@ -431,7 +415,7 @@ cat <<EOF
  访问地址 : http://${LANIP}:${PORT}
  认证     : ${AUTH_NOTE} ${PASS_NOTE}
  改密码   : uci set lanlog.main.password=新密码 && uci commit lanlog && /etc/init.d/lanlog restart
- 免密码   : uci set lanlog.main.user=''; uci set lanlog.main.password=''; uci commit lanlog && /etc/init.d/lanlog restart
+ 免密码   : uci set lanlog.main.password=''; uci commit lanlog && /etc/init.d/lanlog restart
  Python   : ${PY}
  数据库   : /etc/lanlog/lanlog.db
  配置文件 : ${CONF}

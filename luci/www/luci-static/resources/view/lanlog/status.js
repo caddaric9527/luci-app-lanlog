@@ -11,7 +11,7 @@
  *
  * 数据取自 http://<路由器>:<端口>/api/*，跨源请求靠 uci 里的只读令牌
  * （lanlog.main.token）放行；令牌只有登录 LuCI 的人读得到，服务端只允许
- * 它做 GET。改别名、删除设备仍需去独立页面输密码。
+ * 它做 GET。改别名、删除设备仍需去独立页面，在那边输一次密码。
  */
 
 'require view';
@@ -85,7 +85,6 @@ return view.extend({
 	render: function() {
 		var port = uci.get('lanlog', 'main', 'port') || '8765';
 		var token = uci.get('lanlog', 'main', 'token') || '';
-		var user = uci.get('lanlog', 'main', 'user') || '';
 		var pass = uci.get('lanlog', 'main', 'password') || '';
 		var base = 'http://' + window.location.hostname + ':' + port;
 
@@ -234,9 +233,9 @@ return view.extend({
 			});
 		}
 
-		/* 完整界面是另一个端口上的独立服务，凭据存在 uci 里 —— 直接摆出来，
-		 * 省得用户为了看一次还得 SSH 上去 uci get。能进这个页面的人本来就有
-		 * 读 lanlog 配置的权限，显示密码没有扩大权限面。 */
+		/* 独立界面的密码存在 uci 里 —— 直接摆出来，省得用户为了看一次还得
+		 * SSH 上去 uci get。能进这个页面的人本来就有读 lanlog 配置的权限，
+		 * 显示密码没有扩大权限面。 */
 		var loginEl = E('span', {});
 		var resetBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-action',
@@ -251,17 +250,12 @@ return view.extend({
 			loginEl.innerHTML = '';
 			loginEl.appendChild(document.createTextNode('　'));
 
-			if (user && pass) {
-				loginEl.appendChild(document.createTextNode('账号：'));
-				loginEl.appendChild(E('code', { 'style': 'user-select:all' }, user + ' / ' + pass));
-			}
-			else if (user) {
-				loginEl.appendChild(document.createTextNode('账号：'));
-				loginEl.appendChild(E('code', { 'style': 'user-select:all' }, user));
-				loginEl.appendChild(document.createTextNode('（未设密码）'));
+			if (pass) {
+				loginEl.appendChild(document.createTextNode('访问密码：'));
+				loginEl.appendChild(E('code', { 'style': 'user-select:all' }, pass));
 			}
 			else {
-				loginEl.appendChild(document.createTextNode('未启用访问认证，局域网内任何人都能打开'));
+				loginEl.appendChild(document.createTextNode('未设访问密码，局域网内任何人都能打开'));
 			}
 
 			loginEl.appendChild(resetBtn);
@@ -291,7 +285,6 @@ return view.extend({
 					throw new Error(((r && r.stderr) || '').trim() || ('退出码 ' + (r && r.code)));
 
 				pass = m[0];
-				user = user || 'admin';
 				renderLogin();
 				showNotice('密码已重置为 ' + pass + '，完整界面需要重新登录。', 'success');
 			}).catch(function(e) {
