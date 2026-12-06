@@ -53,7 +53,7 @@
 
 ```sh
 wget -O /tmp/lanlog.run \
-  https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-1.2.1.run
+  https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-2.0.0.run
 sh /tmp/lanlog.run
 ```
 
@@ -73,10 +73,10 @@ sh /tmp/lanlog.run
 
 ```sh
 # OpenWrt 24.10 及更早（opkg）
-opkg install lanlog_1.2.1_all.ipk luci-app-lanlog_1.2.1_all.ipk
+opkg install lanlog_2.0.0_all.ipk luci-app-lanlog_2.0.0_all.ipk
 
 # OpenWrt 25.12+（apk-tools 3，未签名包需 --allow-untrusted）
-apk add --allow-untrusted lanlog-1.2.1-r1.apk luci-app-lanlog-1.2.1-r1.apk
+apk add --allow-untrusted lanlog-2.0.0-r1.apk luci-app-lanlog-2.0.0-r1.apk
 ```
 
 | 包 | 内容 | 依赖 |
@@ -373,13 +373,14 @@ lanlog/
 发布由 GitHub Actions 自动完成，不要手动传附件。
 
 ```sh
-sed -i 's/^VERSION = ".*"/VERSION = "1.2.1"/' lanlog.py    # 唯一需要手改的地方
-git commit -am "chore(release): v1.2.1" && git push origin main
+VER=2.0.0                                                  # 改成要发的版本号
+sed -i "s/^VERSION = \".*\"/VERSION = \"$VER\"/" lanlog.py   # 唯一需要手改的地方
+git commit -am "chore(release): v$VER" && git push origin main
 
-git tag -a v1.2.1 -m "lanlog v1.2.1
+git tag -a "v$VER" -m "lanlog v$VER
 
 这里写发布说明，会原样成为 Release 正文。"
-git push origin v1.2.1
+git push origin "v$VER"
 ```
 
 workflow 依次：校验标签与 `VERSION` 一致 → 语法检查 + mock 冒烟测试 → `--ipk`（24.10 及更早）→ `alpine:3.23` 容器里 `--apk`（APKv3，25.12+，**只能由 `apk mkpkg` 生成**）→ `--run`（内含四个包 + 源码树兜底）→ 校验包结构、权限、无 CRLF → `git archive` 出 `lanlog.tar.gz` → 生成 SHA256 并建 Release。
