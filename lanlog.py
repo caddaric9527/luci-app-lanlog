@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# SPDX-License-Identifier: MIT OR GPL-2.0-only
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 caddaric <https://github.com/caddaric9527>
 """
 lanlog - iStoreOS / OpenWrt 设备连接与断开时间记录

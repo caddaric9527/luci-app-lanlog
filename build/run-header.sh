@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT OR GPL-2.0-only
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 caddaric <https://github.com/caddaric9527>
 #
 # lanlog 自解压安装包模板。build.sh 把 @VERSION@ 替换后拼上 tar.gz 负载。

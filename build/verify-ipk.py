@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR GPL-2.0-only
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 caddaric <https://github.com/caddaric9527>
 """校验 .ipk 结构（CI 与本地共用）。
 

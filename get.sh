@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT OR GPL-2.0-only
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 caddaric <https://github.com/caddaric9527>
 #
 # lanlog 在线一键安装（iStoreOS / OpenWrt）

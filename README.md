@@ -9,7 +9,7 @@
 > **关于名字**：`lanlog` = LAN + log。仓库叫 `luci-app-lanlog`，是沿用 OpenWrt 的包命名习惯（`luci-app-<名字>` 与守护进程同名）；**软件本身、服务名、命令都还是 `lanlog`**。
 
 [![release](https://img.shields.io/github/v/release/caddaric9527/luci-app-lanlog?style=flat-square&color=38bdf8)](https://github.com/caddaric9527/luci-app-lanlog/releases)
-[![license](https://img.shields.io/badge/license-MIT%20OR%20GPL--2.0-blue?style=flat-square)](LICENSING.md)
+[![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE-MIT)
 [![platform](https://img.shields.io/badge/platform-OpenWrt%20%7C%20iStoreOS-00a0e9?style=flat-square)](#环境要求)
 [![python](https://img.shields.io/badge/python-3.7%2B-3776ab?style=flat-square&logo=python&logoColor=white)](#环境要求)
 
@@ -356,7 +356,7 @@ lanlog/
 │   └── scripts/         # 安装/卸载钩子
 ├── docs/                # 界面截图
 ├── install.sh / uninstall.sh / get.sh
-├── LICENSING.md         # 双许可说明
+├── LICENSE-MIT          # MIT 许可全文
 └── .github/workflows/   # release.yml：打标签自动发版
 ```
 
@@ -364,14 +364,9 @@ lanlog/
 
 ## 许可证
 
-**双许可，任选其一**（不是同时生效 —— 条款互相冲突，同一份副本只能由一个许可约束）：
+[MIT](LICENSE-MIT)，SPDX：`MIT`。
 
-| 许可 | 适用场景 |
-|---|---|
-| [MIT](LICENSE-MIT) | 想最省事：自由修改、商用、闭源分发，只需保留版权声明 |
-| [GPL-2.0](LICENSE-GPL-2.0) | 要并进 GPL 作品（如 OpenWrt / iStoreOS 固件镜像）一起分发 |
-
-SPDX：`MIT OR GPL-2.0-only`。详见 [LICENSING.md](LICENSING.md)。
+自由修改、商用、闭源分发都行，只需在副本中保留版权与许可声明。源码安装会把 `LICENSE-MIT` 复制到 `/usr/lib/lanlog/`，ipk / apk 包内也带同一份。
 
 ## 发版（维护者）
 

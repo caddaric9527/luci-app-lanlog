@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT OR GPL-2.0-only
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 caddaric <https://github.com/caddaric9527>
 #
 # lanlog 构建脚本：产出 opkg(.ipk) / apk(.apk) / 自解压(.run)
@@ -39,6 +39,8 @@ stage_lanlog() {
 	cp_text "$ROOT/web/index.html"         "$R/usr/lib/lanlog/web/index.html"
 	cp_text "$ROOT/etc/lanlog.init"      "$R/etc/init.d/lanlog"
 	cp_text "$ROOT/etc/lanlog.config"    "$R/etc/config/lanlog"
+	# MIT 要求在分发副本中带上许可与版权声明，包里也放一份
+	cp_text "$ROOT/LICENSE-MIT"          "$R/usr/lib/lanlog/LICENSE-MIT"
 	# 权限必须在这里定死：cp 出来的文件是 umask 默认的 644，apk mkpkg 会原样收录，
 	# 装到机器上 /etc/init.d/lanlog 没有可执行位，procd 启动直接 Permission denied
 	chmod 755 "$R/usr/lib/lanlog/lanlog.py" "$R/etc/init.d/lanlog"
@@ -102,7 +104,7 @@ build_apk() {
 		--info "version:${VERSION}-${REL}" \
 		--info "arch:noarch" \
 		--info "description:设备连接与断开时间记录；采集在线时长，提供 Web 界面与 REST API" \
-		--info "license:MIT OR GPL-2.0-only" \
+		--info "license:MIT" \
 		--info "origin:lanlog" \
 		--info "url:https://github.com/caddaric9527/luci-app-lanlog" \
 		--info "maintainer:caddaric <https://github.com/caddaric9527>" \
@@ -117,7 +119,7 @@ build_apk() {
 		--info "version:${VERSION}-${REL}" \
 		--info "arch:noarch" \
 		--info "description:lanlog 的 LuCI 入口：状态 -> 设备记录" \
-		--info "license:MIT OR GPL-2.0-only" \
+		--info "license:MIT" \
 		--info "origin:luci-app-lanlog" \
 		--info "url:https://github.com/caddaric9527/luci-app-lanlog" \
 		--info "maintainer:caddaric <https://github.com/caddaric9527>" \

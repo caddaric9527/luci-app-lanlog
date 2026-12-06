@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR GPL-2.0-only
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 caddaric <https://github.com/caddaric9527>
 """生成 opkg 可安装的 .ipk（ar 归档 + control.tar.gz + data.tar.gz）。
 
@@ -110,7 +110,7 @@ def main():
     p.add_argument("--priority", default="optional")
     p.add_argument("--desc", default="")
     p.add_argument("--maintainer", default="caddaric <https://github.com/caddaric9527>")
-    p.add_argument("--license", default="MIT OR GPL-2.0-only")
+    p.add_argument("--license", default="MIT")
     p.add_argument("--conffiles", default="")
     p.add_argument("--postinst", default="")
     p.add_argument("--prerm", default="")

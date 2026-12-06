@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT OR GPL-2.0-only
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 caddaric <https://github.com/caddaric9527>
 # lanlog 一键安装（iStoreOS / OpenWrt）
 # 用法：
@@ -191,12 +191,10 @@ rm -rf "$DEST/web"
 cp -f "$SRC/lanlog.py" "$DEST/lanlog.py"
 cp -r "$SRC/web" "$DEST/web"
 chmod 755 "$DEST/lanlog.py"
-# 许可证随程序一并安装（GPL-2.0 要求分发时附带许可全文）
-for f in LICENSING.md LICENSE-MIT LICENSE-GPL-2.0; do
-	if [ -f "$SRC/$f" ]; then
-		cp -f "$SRC/$f" "$DEST/$f"
-	fi
-done
+# 许可证随程序一并安装（MIT 要求在副本中保留版权与许可声明）
+if [ -f "$SRC/LICENSE-MIT" ]; then
+	cp -f "$SRC/LICENSE-MIT" "$DEST/LICENSE-MIT"
+fi
 
 echo "==> 安装服务脚本"
 cp -f "$SRC/etc/lanlog.init" "$INIT"
