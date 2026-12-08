@@ -410,6 +410,12 @@ return view.extend({
 			'rel': 'noopener noreferrer'
 		}, '在新窗口打开完整界面');
 
+		/* 外网 HTTPS 又没配 weburl 时，上面这个链接指的是局域网端口，从外网点不开 ——
+		 * 至少用 tooltip 说清楚，别让人以为服务挂了。 */
+		if (window.location.protocol === 'https:' && !weburl)
+			openEl.title = '这是局域网地址（' + direct + '），外网打不开。' +
+				'把服务反代成独立域名后执行 uci set lanlog.main.weburl=https://你的域名 即可指过去。';
+
 		var root = E('div', {}, [
 			noticeEl,
 			E('div', { 'class': 'cbi-section' }, [
