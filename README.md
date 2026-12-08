@@ -53,7 +53,7 @@
 
 ```sh
 wget -O /tmp/lanlog.run \
-  https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-2.1.0.run
+  https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-2.1.1.run
 sh /tmp/lanlog.run
 ```
 
@@ -73,10 +73,10 @@ sh /tmp/lanlog.run
 
 ```sh
 # OpenWrt 24.10 及更早（opkg）
-opkg install lanlog_2.1.0_all.ipk luci-app-lanlog_2.1.0_all.ipk
+opkg install lanlog_2.1.1_all.ipk luci-app-lanlog_2.1.1_all.ipk
 
 # OpenWrt 25.12+（apk-tools 3，未签名包需 --allow-untrusted）
-apk add --allow-untrusted lanlog-2.1.0-r1.apk luci-app-lanlog-2.1.0-r1.apk
+apk add --allow-untrusted lanlog-2.1.1-r1.apk luci-app-lanlog-2.1.1-r1.apk
 ```
 
 | 包 | 内容 | 依赖 |
@@ -439,7 +439,7 @@ lanlog/
 发布由 GitHub Actions 自动完成，不要手动传附件。
 
 ```sh
-VER=2.1.0                                                  # 改成要发的版本号
+VER=2.1.1                                                  # 改成要发的版本号
 sed -i "s/^VERSION = \".*\"/VERSION = \"$VER\"/" lanlog.py   # 唯一需要手改的地方
 git commit -am "chore(release): v$VER" && git push origin main
 
