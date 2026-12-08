@@ -48,7 +48,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
 
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
 
@@ -68,6 +68,11 @@ INTERVAL = max(3, env_int("LANLOG_INTERVAL", 10))
 OFFLINE_GRACE = max(0, env_int("LANLOG_OFFLINE_GRACE", 60))
 SESSION_RETENTION_D = env_int("LANLOG_SESSION_RETENTION", 90)
 MOCK = os.environ.get("LANLOG_MOCK", "") == "1"
+# 反向代理挂载前缀。外部用 HTTPS 域名访问 LuCI 时，浏览器不允许页面去取
+# 另一个端口的 http 接口（混合内容），只能让反代把 /lanlog/ 转到本服务。
+# nginx 的 proxy_pass 末尾不带斜杠时会把前缀原样传给上游，所以在这里剥掉，
+# 两种写法都能用。设成空串可关闭。
+URL_PREFIX = os.environ.get("LANLOG_PREFIX", "/lanlog").rstrip("/")
 # 访问密码：留空 = 不认证。没有用户名，登录页只要密码。
 AUTH_PASS = os.environ.get("LANLOG_PASS", "")
 # 只读令牌：给 LuCI 状态页用。页面跑在 http://<路由器>/ 上，去取
@@ -516,8 +521,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         # 令牌走查询串，别让它透过 Referer 漏到别处
         self.send_header("Referrer-Policy", "no-referrer")
-        if getattr(self, "_via_token", False):
-            # LuCI 状态页是跨源 fetch（:80 → :8765），必须显式放行
+        if getattr(self, "_via_token", False) or getattr(self, "_cors", False):
+            # LuCI 状态页是跨源 fetch（:80 → :8765），必须显式放行。
+            # _cors 用于公开接口（health）：状态页要用它探测哪条路径通得过去，
+            # 拿不到响应头就没法判断，而这接口本来就不含任何设备数据。
             self.send_header("Access-Control-Allow-Origin", "*")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
@@ -606,14 +613,28 @@ class Handler(BaseHTTPRequestHandler):
                           "Access-Control-Allow-Headers": "Authorization, Content-Type"})
 
     # ---- 路由
+    def _local_path(self, path):
+        # 反代把 /lanlog/xxx 原样转上来时剥掉前缀，内部路由只认 /api/ 与静态路径
+        if URL_PREFIX:
+            if path == URL_PREFIX:
+                return "/"
+            if path.startswith(URL_PREFIX + "/"):
+                return path[len(URL_PREFIX):]
+        return path
+
     def do_GET(self):
         u = urlparse(self.path)
-        path = u.path
+        # /lanlog 少了尾斜杠时页面里的相对路径 api/x 会解析到 /api/x，先纠正
+        if URL_PREFIX and u.path == URL_PREFIX:
+            loc = URL_PREFIX + "/" + (("?" + u.query) if u.query else "")
+            return self._send(302, b"", "text/plain", extra={"Location": loc})
+        path = self._local_path(u.path)
         q = parse_qs(u.query)
         try:
             # 健康检查公开：只回版本与开关，不含任何设备数据。装/排障时不必
             # 先登录（install.sh 的探活、LuCI 页面判断是否要登录都用它）。
             if path == "/api/health":
+                self._cors = True
                 return self._json(self.health())
             if path.startswith("/api/") and not self._auth_ok():
                 return self._deny()
@@ -628,6 +649,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urlparse(self.path)
+        path = self._local_path(u.path)
         q = parse_qs(u.query)
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -641,14 +663,14 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     body = {}
             body.update({k: v[0] for k, v in q.items()})
-            if u.path == "/api/login":
+            if path == "/api/login":
                 return self._login(body)
-            if u.path == "/api/logout":
+            if path == "/api/logout":
                 return self._logout()
             # 令牌只读：写操作必须用密码登录过（Cookie）
             if not self._auth_ok(allow_token=False):
                 return self._deny()
-            return self._post(u.path, body)
+            return self._post(path, body)
         except Exception as e:
             return self._json({"error": str(e)}, 500)
 

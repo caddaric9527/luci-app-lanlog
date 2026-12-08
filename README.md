@@ -53,7 +53,7 @@
 
 ```sh
 wget -O /tmp/lanlog.run \
-  https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-2.0.0.run
+  https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-2.0.1.run
 sh /tmp/lanlog.run
 ```
 
@@ -73,10 +73,10 @@ sh /tmp/lanlog.run
 
 ```sh
 # OpenWrt 24.10 及更早（opkg）
-opkg install lanlog_2.0.0_all.ipk luci-app-lanlog_2.0.0_all.ipk
+opkg install lanlog_2.0.1_all.ipk luci-app-lanlog_2.0.1_all.ipk
 
 # OpenWrt 25.12+（apk-tools 3，未签名包需 --allow-untrusted）
-apk add --allow-untrusted lanlog-2.0.0-r1.apk luci-app-lanlog-2.0.0-r1.apk
+apk add --allow-untrusted lanlog-2.0.1-r1.apk luci-app-lanlog-2.0.1-r1.apk
 ```
 
 | 包 | 内容 | 依赖 |
@@ -150,6 +150,7 @@ sh uninstall.sh -p                   # 连数据一起删
 | `lanlog.main.offline_grace` | `60` | 离线判定宽限（秒），避免漫游抖动误判 |
 | `lanlog.main.password` | 随机 | 访问密码，留空则关闭认证；**不要含空格**（服务脚本按空格分词） |
 | `lanlog.main.token` | 随机 | 只读令牌，供 LuCI 取数；留空则状态页无数据 |
+| `lanlog.main.weburl` | 空 | 完整界面的外部 HTTPS 地址，仅独立子域名反代时需要，见[HTTPS 反向代理](#https-反向代理) |
 | `lanlog.main.mock` | `0` | `1` = 模拟数据 |
 | `lanlog.main.python` | `/usr/bin/python3` | 解释器路径，失效时回退 PATH 中的 `python3` |
 
@@ -229,6 +230,54 @@ uci set lanlog.main.token="$(tr -dc A-Za-z0-9 < /dev/urandom | head -c 24)"
 uci commit lanlog && /etc/init.d/lanlog restart
 ```
 
+## HTTPS 反向代理
+
+用 HTTPS 域名访问 LuCI 时，浏览器会拦住页面去取 `http://<路由器>:8765` 的请求（混合内容限制），状态页因此读不到数据。这不是代码能绕过的，必须让接口也走 HTTPS。
+
+状态页会自动探测三条路，按顺序取第一条通的：
+
+| 顺序 | 地址 | 适用 |
+|---|---|---|
+| 1 | `lanlog.main.weburl` | 本服务被暴露成独立 HTTPS 子域名 |
+| 2 | 同源 `/lanlog/` | 反代挂在 LuCI 同域名的子路径下（推荐） |
+| 3 | `http://<当前主机名>:8765` | 页面本身是 HTTP 时直连 |
+
+**推荐做法：同源子路径。** 在反代上加一条转发即可，服务端无需改配置：
+
+```nginx
+# nginx：proxy_pass 末尾的斜杠会剥掉 /lanlog 前缀
+location /lanlog/ {
+    proxy_pass http://192.168.1.1:8765/;   # 换成你的路由器地址
+    proxy_set_header Host $host;
+}
+```
+
+```caddy
+# Caddy
+handle_path /lanlog/* {
+    reverse_proxy 192.168.1.1:8765
+}
+```
+
+Cloudflare Tunnel 的 `ingress` 里按 `path: /lanlog/*` 匹配，路径前缀会原样传给上游 —— 本服务自己会剥掉 `/lanlog`，所以不用额外 rewrite。
+
+**反代只能整域名映射时**（frp、纯端口映射），把服务暴露成独立子域名，再告诉状态页去哪取数：
+
+```sh
+uci set lanlog.main.weburl='https://lanlog.example.com'   # 换成你的子域名
+uci commit lanlog
+```
+
+不用重启服务，刷新状态页生效。此路径是跨源请求，靠服务端的 CORS 头放行，只用只读令牌，不带 Cookie。
+
+改完验证一下（把地址换成你的域名）：
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' https://wrt.example.com/lanlog/api/health   # 200
+```
+
+`/lanlog` 少了尾斜杠会自动 302 到 `/lanlog/`，因为页面里的 `api/...` 是相对路径。
+
 ## HTTP API
 
 | 方法 | 路径 | 说明 |
@@ -277,6 +326,7 @@ uci commit lanlog && /etc/init.d/lanlog restart
 | 页面打不开、进程却在 | 解释器路径失效 | `uci set lanlog.main.python=...` |
 | LuCI 提示「缺少只读令牌」 | 从 1.0.3 及更早升级上来，token 还是空 | 按上文重置令牌后重启服务 |
 | LuCI 提示「令牌不被接受（401）」 | 改了令牌没重启，或浏览器缓存旧页面 | 重启服务后刷新，仍不行核对 `uci get lanlog.main.token` |
+| HTTPS 访问 LuCI 时读不到数据 | 反代没把 `/lanlog/` 转到本服务，浏览器拦了混合内容 | 按[HTTPS 反向代理](#https-反向代理)加一条转发，或设 `weburl` |
 
 ### 包管理器与依赖
 
@@ -373,7 +423,7 @@ lanlog/
 发布由 GitHub Actions 自动完成，不要手动传附件。
 
 ```sh
-VER=2.0.0                                                  # 改成要发的版本号
+VER=2.0.1                                                  # 改成要发的版本号
 sed -i "s/^VERSION = \".*\"/VERSION = \"$VER\"/" lanlog.py   # 唯一需要手改的地方
 git commit -am "chore(release): v$VER" && git push origin main
 

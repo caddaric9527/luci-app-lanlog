@@ -86,20 +86,21 @@ return view.extend({
 		var port = uci.get('lanlog', 'main', 'port') || '8765';
 		var token = uci.get('lanlog', 'main', 'token') || '';
 		var pass = uci.get('lanlog', 'main', 'password') || '';
-		var base = 'http://' + window.location.hostname + ':' + port;
-
-		/* lanlog 只提供 http；LuCI 走 https 时浏览器不允许页面发跨源 http 请求 */
-		if (window.location.protocol === 'https:') {
-			return E('div', { 'class': 'cbi-section' }, [
-				E('p', { 'class': 'alert-message warning' }, [
-					'当前 LuCI 使用 HTTPS，浏览器不允许页面内读取 HTTP 接口。' +
-					'请改用 http 访问 LuCI，或在新窗口打开：' + base + '/'
-				])
-			]);
-		}
+		/* 两种取数路径：
+		 *   PROXY  —— 同源相对路径，靠反代把 /lanlog/ 转到本服务。页面本身是
+		 *             HTTPS 时这是唯一可行的（浏览器拒绝 HTTPS 页面发 HTTP 请求）。
+		 *   direct —— 直连端口，只有在页面本身是 HTTP 时才允许。
+		 * 具体用哪个由 detect() 探测后决定，优先同源。 */
+		var PROXY = '/lanlog';
+		var direct = 'http://' + window.location.hostname + ':' + port;
+		/* 反代把本服务挂在独立 HTTPS 子域名上时（frp、纯端口映射的场景），
+		 * 在 uci 里填 lanlog.main.weburl，这里就多一个候选；同源子路径做不到
+		 * 时才需要它。 */
+		var weburl = (uci.get('lanlog', 'main', 'weburl') || '').replace(/\/+$/, '');
+		var base = null;
 
 		var noticeEl = E('div', {});
-		var summaryEl = E('p', { 'class': 'cbi-section-descr' }, '正在读取…');
+		var summaryEl = E('p', { 'class': 'cbi-section-descr' }, '正在连接…');
 		var devBody = E('tbody', {});
 		var evBody = E('tbody', {});
 		var footEl = E('p', { 'class': 'cbi-section-descr' }, '');
@@ -125,6 +126,56 @@ return view.extend({
 
 		function clearNotice() {
 			noticeEl.innerHTML = '';
+		}
+
+		/* 逐个探测候选路径，返回第一个能响应 /api/health 的。health 是公开
+		 * 接口，不需要令牌，用来看「这条路径能不能通到服务」。 */
+		function detect() {
+			var cands = [];
+
+			if (weburl)
+				cands.push(weburl);
+
+			cands.push(PROXY);
+
+			/* HTTPS 页面里直连端口一定被浏览器拦掉，试都不必试；
+			 * HTTP 页面则允许，作为没配反代时的后备。 */
+			if (window.location.protocol !== 'https:')
+				cands.push(direct);
+
+			return cands.reduce(function(prev, cand) {
+				return prev.then(function(found) {
+					if (found)
+						return found;
+
+					return fetch(cand + '/api/health', { credentials: 'omit', cache: 'no-store' })
+						.then(function(r) { return r.ok ? cand : null; })
+						.catch(function() { return null; });
+				});
+			}, Promise.resolve(null));
+		}
+
+		function showNoRoute() {
+			var isHttps = window.location.protocol === 'https:';
+			var msg = isHttps
+				? '读不到数据：当前页面是 HTTPS，浏览器不允许它直接访问 http://' +
+					window.location.hostname + ':' + port + '（混合内容限制）。'
+				: '读不到数据：http://' + window.location.hostname + ':' + port +
+					' 无响应，确认服务已启动、端口正确。';
+
+			noticeEl.innerHTML = '';
+			noticeEl.appendChild(E('p', { 'class': 'alert-message warning' }, [ msg ]));
+			noticeEl.appendChild(E('p', { 'class': 'cbi-section-descr' }, [
+				'解法一：让反向代理把 ' + PROXY + '/ 转到 ' + direct + '/，nginx 在对应 server 段加一行：',
+				E('br'),
+				E('code', { 'style': 'user-select:all' },
+					'location ' + PROXY + '/ { proxy_pass ' + direct + '/; }'),
+				E('br'),
+				'解法二：反代只能做整域名映射时（如 frp），把本服务暴露成独立子域名，再设 ' +
+					'lanlog.main.weburl=https://你的子域名。',
+				E('br'),
+				'两种改完都无需重启 lanlog，刷新本页即可。'
+			]));
 		}
 
 		function renderSummary(s) {
@@ -298,6 +349,14 @@ return view.extend({
 
 		renderLogin();
 
+		/* 默认指向端口直达；探测出同源反代后改写成相对路径，HTTPS 页面下
+		 * 这样点开新窗口才不会又跳回 http。 */
+		var openEl = E('a', {
+			'href': (weburl || direct) + '/',
+			'target': '_blank',
+			'rel': 'noopener noreferrer'
+		}, '在新窗口打开完整界面');
+
 		var root = E('div', {}, [
 			noticeEl,
 			E('div', { 'class': 'cbi-section' }, [
@@ -339,18 +398,28 @@ return view.extend({
 			E('div', { 'class': 'cbi-section' }, [
 				footEl,
 				E('p', { 'class': 'cbi-section-descr' }, [
-					E('a', { 'href': base + '/', 'target': '_blank', 'rel': 'noopener noreferrer' },
-						'在新窗口打开完整界面'),
+					openEl,
 					loginEl,
 					'（改名、删除设备在那里操作）'
 				])
 			])
 		]);
 
-		refresh();
+		detect().then(function(found) {
+			if (!found) {
+				/* 两条路都不通：说清楚是混合内容还是服务没起，并给出反代写法 */
+				summaryEl.textContent = '';
+				showNoRoute();
+				return;
+			}
 
-		if (token)
-			poll.add(refresh, REFRESH);
+			base = found;
+			openEl.href = base + '/';
+			refresh();
+
+			if (token)
+				poll.add(refresh, REFRESH);
+		});
 
 		return root;
 	},

@@ -446,7 +446,7 @@ if (/[?&]embed=1(&|$)/.test(location.search)) document.body.classList.add('embed
     $("gateBtn").disabled = true;
     $("gateBtn").textContent = "验证中…";
     $("gateErr").textContent = "";
-    fetch("/api/login", {
+    fetch("api/login", {
       method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({password:pw}),
@@ -470,12 +470,12 @@ if (/[?&]embed=1(&|$)/.test(location.search)) document.body.classList.add('embed
   });
 
   $("btnLogout").addEventListener("click", function(){
-    fetch("/api/logout", {method:"POST", credentials:"same-origin", cache:"no-store"})
+    fetch("api/logout", {method:"POST", credentials:"same-origin", cache:"no-store"})
       .then(function(){ showGate("已退出登录"); });
   });
 
   /* 是否显示「退出登录」：/api/health 是公开接口，顺带告诉我们有没有设密码 */
-  fetch("/api/health", {cache:"no-store"}).then(function(r){ return r.json(); })
+  fetch("api/health", {cache:"no-store"}).then(function(r){ return r.json(); })
     .then(function(h){ if(h && h.auth) $("btnLogout").hidden = false; })
     .catch(function(){});
 
@@ -565,7 +565,7 @@ if (/[?&]embed=1(&|$)/.test(location.search)) document.body.classList.add('embed
     $("drawer").classList.add("open");
     if(location.hash !== "#dev=" + mac) history.replaceState(null, "", "#dev=" + mac);
 
-    getJSON("/api/sessions?mac=" + encodeURIComponent(mac)).then(function(r){
+    getJSON("api/sessions?mac=" + encodeURIComponent(mac)).then(function(r){
       state.sessions = r.sessions;
       renderSessions();
     });
@@ -614,7 +614,7 @@ if (/[?&]embed=1(&|$)/.test(location.search)) document.body.classList.add('embed
   var failures = 0;
   function refresh(){
     if(gated) return;
-    Promise.all([getJSON("/api/summary"), getJSON("/api/devices"), getJSON("/api/events?limit=60")])
+    Promise.all([getJSON("api/summary"), getJSON("api/devices"), getJSON("api/events?limit=60")])
       .then(function(res){
         failures = 0;
         $("liveDot").className = "dot pulse";
@@ -650,13 +650,13 @@ if (/[?&]embed=1(&|$)/.test(location.search)) document.body.classList.add('embed
     if(!state.current) return;
     var name = prompt("给这台设备起个名字（留空恢复默认）：", state.current.alias || state.current.hostname || "");
     if(name === null) return;
-    postJSON("/api/alias", {mac: state.current.mac, alias: name}).then(refresh);
+    postJSON("api/alias", {mac: state.current.mac, alias: name}).then(refresh);
   });
 
   $("btnForget").addEventListener("click", function(){
     if(!state.current) return;
     if(!confirm("删除该设备的所有连接记录？此操作不可撤销。")) return;
-    postJSON("/api/forget", {mac: state.current.mac}).then(function(){
+    postJSON("api/forget", {mac: state.current.mac}).then(function(){
       closeDrawer(); refresh();
     });
   });
