@@ -79,15 +79,36 @@ function fmtDur(s) {
 	return m + ' 分钟';
 }
 
-function cell(text, props) {
+function cell(text, props, label) {
 	props = props || {};
 	if (!props['style'])
 		props['style'] = 'text-align:left';
 	else if (props['style'].indexOf('text-align') < 0)
 		props['style'] += ';text-align:left';
 
+	/* 窄屏（手机竖屏）会把表格拆成卡片，每格前面用 ::before 显示列名，
+	 * 列名就存在 data-label 里。 */
+	if (label)
+		props['data-label'] = label;
+
 	return E('td', props, text);
 }
+
+/* 表格行变卡片：只在窄屏生效，宽屏仍是原来的表格。 */
+var CSS = [
+	'@media screen and (max-width:760px){',
+	'.lanlog-tbl{display:block;width:100%}',
+	'.lanlog-tbl thead{display:none}',
+	'.lanlog-tbl tbody{display:block}',
+	'.lanlog-tbl tbody tr{display:block;margin:0 0 .6em;padding:.5em .7em;',
+	'border:1px solid rgba(128,128,128,.3);border-radius:.5em}',
+	'.lanlog-tbl tbody td{display:flex;align-items:baseline;gap:.7em;border:0;',
+	'padding:.15em 0;text-align:left;word-break:break-all}',
+	'.lanlog-tbl tbody td[data-label]::before{content:attr(data-label);',
+	'flex:0 0 4.8em;color:#8a8a8a;font-size:92%}',
+	'.lanlog-tbl tbody td.lanlog-empty{display:block;text-align:center}',
+	'}'
+].join('');
 
 return view.extend({
 	load: function() {
@@ -110,6 +131,8 @@ return view.extend({
 		 * 时才需要它。 */
 		var weburl = (uci.get('lanlog', 'main', 'weburl') || '').replace(/\/+$/, '');
 		var base = null;
+		/* 本机有没有射频，由 rpcd 后端告知；没有就藏掉「接入」列（全是「有线」没意义）。 */
+		var showWifi = true;
 
 		var noticeEl = E('div', {});
 		var summaryEl = E('p', { 'class': 'cbi-section-descr' }, '正在连接…');
@@ -216,7 +239,11 @@ return view.extend({
 
 			if (!list.length) {
 				devBody.appendChild(E('tr', {}, [
-					cell('暂无设备记录', { 'colspan': 7, 'style': 'text-align:center;color:#888' })
+					cell('暂无设备记录', {
+						'colspan': showWifi ? 7 : 6,
+						'class': 'lanlog-empty',
+						'style': 'text-align:center;color:#888'
+					})
 				]));
 				return;
 			}
@@ -227,18 +254,24 @@ return view.extend({
 				var link = d.wireless ?
 					('无线' + (d.signal ? ' ' + d.signal + ' dBm' : '')) :
 					'有线';
-
-				devBody.appendChild(E('tr', {}, [
+				var tds = [
 					cell(d.online ? '● 在线' : '○ 离线', {
 						'style': d.online ? 'color:#2e9e44;white-space:nowrap' : 'color:#999;white-space:nowrap'
-					}),
-					cell(label + extra, { 'style': 'word-break:break-all' }),
-					cell(d.ip || '—'),
-					cell(d.mac, { 'style': 'font-family:monospace;white-space:nowrap' }),
-					cell(link),
-					cell(fmtAgo(d.last_seen), { 'title': fmtTime(d.last_seen) }),
-					cell(String(d.sessions || 0))
-				]));
+					}, '状态'),
+					cell(label + extra, { 'style': 'word-break:break-all' }, '设备'),
+					cell(d.ip || '—', {}, 'IP'),
+					cell(d.mac, { 'style': 'font-family:monospace;white-space:nowrap' }, 'MAC')
+				];
+
+				/* 本机没有射频（例如外挂一台无线路由器当 AP）时这列全是「有线」，
+				 * 没有信息量，直接不显示这一列。 */
+				if (showWifi)
+					tds.push(cell(link, {}, '接入'));
+
+				tds.push(cell(fmtAgo(d.last_seen), { 'title': fmtTime(d.last_seen) }, '最后在线'));
+				tds.push(cell(String(d.sessions || 0), {}, '会话'));
+
+				devBody.appendChild(E('tr', {}, tds));
 			});
 		}
 
@@ -247,7 +280,11 @@ return view.extend({
 
 			if (!list.length) {
 				evBody.appendChild(E('tr', {}, [
-					cell('暂无连接事件', { 'colspan': 5, 'style': 'text-align:center;color:#888' })
+					cell('暂无连接事件', {
+						'colspan': 5,
+						'class': 'lanlog-empty',
+						'style': 'text-align:center;color:#888'
+					})
 				]));
 				return;
 			}
@@ -256,13 +293,13 @@ return view.extend({
 				var on = (e.type === 'connect');
 
 				evBody.appendChild(E('tr', {}, [
-					cell(fmtTime(e.ts), { 'style': 'white-space:nowrap' }),
+					cell(fmtTime(e.ts), { 'style': 'white-space:nowrap' }, '时间'),
 					cell(on ? '连接' : '断开', {
 						'style': on ? 'color:#2e9e44' : 'color:#c0442b'
-					}),
-					cell(e.name || e.mac || '—', { 'style': 'word-break:break-all' }),
-					cell(e.ip || '—'),
-					cell(on ? '—' : fmtDur(e.duration))
+					}, '事件'),
+					cell(e.name || e.mac || '—', { 'style': 'word-break:break-all' }, '设备'),
+					cell(e.ip || '—', {}, 'IP'),
+					cell(on ? '—' : fmtDur(e.duration), {}, '在线时长')
 				]));
 			});
 		}
@@ -416,7 +453,15 @@ return view.extend({
 			openEl.title = '这是局域网地址（' + direct + '），外网打不开。' +
 				'把服务反代成独立域名后执行 uci set lanlog.main.weburl=https://你的域名 即可指过去。';
 
+		/* 「接入」列在宽屏是表头、窄屏是卡片里的标签来源；没有射频时整列撤掉。 */
+		var wifiTh = E('th', { 'style': 'width:7em;text-align:left' }, '接入');
+
+		function applyWifiColumn() {
+			wifiTh.style.display = showWifi ? '' : 'none';
+		}
+
 		var root = E('div', {}, [
+			E('style', {}, CSS),
 			noticeEl,
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, '概览'),
@@ -424,14 +469,14 @@ return view.extend({
 			]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, '设备'),
-				E('table', { 'class': 'table', 'style': 'width:100%;text-align:left' }, [
+				E('table', { 'class': 'table lanlog-tbl', 'style': 'width:100%;text-align:left' }, [
 					E('thead', {}, [
 						E('tr', {}, [
 							E('th', { 'style': 'width:5em;text-align:left' }, '状态'),
 							E('th', { 'style': 'width:28%;text-align:left' }, '设备'),
 							E('th', { 'style': 'width:11em;text-align:left' }, 'IP'),
 							E('th', { 'style': 'width:12em;text-align:left' }, 'MAC'),
-							E('th', { 'style': 'width:7em;text-align:left' }, '接入'),
+							wifiTh,
 							E('th', { 'style': 'width:8em;text-align:left' }, '最后在线'),
 							E('th', { 'style': 'width:4em;text-align:left' }, '会话')
 						])
@@ -441,7 +486,7 @@ return view.extend({
 			]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, '最近事件'),
-				E('table', { 'class': 'table', 'style': 'width:100%;text-align:left' }, [
+				E('table', { 'class': 'table lanlog-tbl', 'style': 'width:100%;text-align:left' }, [
 					E('thead', {}, [
 						E('tr', {}, [
 							E('th', { 'style': 'width:11em;text-align:left' }, '时间'),
@@ -472,6 +517,9 @@ return view.extend({
 				throw new Error('rpcd: 无返回');
 
 			var p = res.port || port;
+
+			showWifi = !!res.wireless;
+			applyWifiColumn();
 
 			openEl.href = (weburl || ('http://' + window.location.hostname + ':' + p)) + '/';
 			refreshRpcd();

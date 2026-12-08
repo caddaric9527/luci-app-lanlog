@@ -17,6 +17,14 @@ PORT=$(uci -q get lanlog.main.port)
 [ -n "$PORT" ] || PORT=8765
 TOKEN=$(uci -q get lanlog.main.token)
 
+# 本机有没有无线射频。没有的话所有设备都是「有线」—— 常见的桥接拓扑（外挂一台
+# 无线路由器当 AP）下看不到关联信息，前端据此把「接入」列藏掉，别显示误导内容。
+if ls -d /sys/class/net/*/wireless >/dev/null 2>&1; then
+	WIRELESS=1
+else
+	WIRELESS=0
+fi
+
 fetch() {
 	if command -v curl >/dev/null 2>&1; then
 		curl -fsS --max-time 8 --noproxy '*' "http://127.0.0.1:$PORT$1" 2>/dev/null
@@ -41,8 +49,8 @@ do_status() {
 	is_json "$d" || d=null
 	is_json "$e" || e=null
 
-	printf '{"ok":%s,"port":"%s","summary":%s,"devices":%s,"events":%s}\n' \
-		"$ok" "$PORT" "$s" "$d" "$e"
+	printf '{"ok":%s,"port":"%s","wireless":%s,"summary":%s,"devices":%s,"events":%s}\n' \
+		"$ok" "$PORT" "$WIRELESS" "$s" "$d" "$e"
 }
 
 case "$1" in
