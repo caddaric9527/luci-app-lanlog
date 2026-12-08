@@ -1,0 +1,61 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 caddaric <https://github.com/caddaric9527>
+#
+# rpcd 后端：把 LuCI 状态页要的数据在本机取好再交给前端。
+#
+# 为什么不在浏览器里直接请求 http://<路由器>:8765：
+#   HTTPS 页面（反代到公网时几乎必然是 HTTPS）不允许发 HTTP 请求，这是浏览器
+#   的硬限制，前端怎么改都绕不过去。之前靠「反代挂子路径 + CORS」打补丁，
+#   但那样每台机器都得动反代配置。改成 rpcd 后，取数发生在路由器本机
+#   （root 身份走 127.0.0.1），浏览器只跟 LuCI 自己的同源接口说话 ——
+#   内网 HTTP、外网 HTTPS、纯域名反代，全都不用额外配置。
+#
+# 输出给前端：{"ok":1,"summary":{…},"devices":{…},"events":{…},"port":"8765"}
+
+PORT=$(uci -q get lanlog.main.port)
+[ -n "$PORT" ] || PORT=8765
+TOKEN=$(uci -q get lanlog.main.token)
+
+fetch() {
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsS --max-time 8 --noproxy '*' "http://127.0.0.1:$PORT$1" 2>/dev/null
+	else
+		wget -q -T 8 -O - "http://127.0.0.1:$PORT$1" 2>/dev/null
+	fi
+}
+
+is_json() {
+	case "$1" in
+	\{*) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+do_status() {
+	s=$(fetch "/api/summary?t=$TOKEN")
+	d=$(fetch "/api/devices?t=$TOKEN")
+	e=$(fetch "/api/events?limit=15&t=$TOKEN")
+
+	if is_json "$s"; then ok=1; else ok=0; s=null; fi
+	is_json "$d" || d=null
+	is_json "$e" || e=null
+
+	printf '{"ok":%s,"port":"%s","summary":%s,"devices":%s,"events":%s}\n' \
+		"$ok" "$PORT" "$s" "$d" "$e"
+}
+
+case "$1" in
+list)
+	printf '{"status":{}}\n'
+	;;
+call)
+	case "$2" in
+	status) do_status ;;
+	*) printf '{}\n' ;;
+	esac
+	;;
+*)
+	printf '{}\n'
+	;;
+esac

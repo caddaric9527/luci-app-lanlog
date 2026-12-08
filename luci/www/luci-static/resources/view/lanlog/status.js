@@ -5,22 +5,34 @@
 /*
  * 状态 → 设备记录
  *
- * 这里用原生表格直接渲染文字，不再用 iframe 内嵌 Web 界面：
- * 内嵌页面在开认证后会在框里弹一次登录框，且 LuCI 走 HTTPS 时会被
- * 浏览器按混合内容拦掉。
+ * 这里用原生表格直接渲染文字，不用 iframe 内嵌 Web 界面：内嵌页面在开认证后
+ * 会在框里弹一次登录框，且 LuCI 走 HTTPS 时会被浏览器按混合内容拦掉。
  *
- * 数据取自 http://<路由器>:<端口>/api/*，跨源请求靠 uci 里的只读令牌
- * （lanlog.main.token）放行；令牌只有登录 LuCI 的人读得到，服务端只允许
- * 它做 GET。改别名、删除设备仍需去独立页面，在那边输一次密码。
+ * 取数有两条路，优先第一条：
+ *   1. rpcd 后端（/usr/libexec/rpcd/lanlog）—— 路由器本机拿只读令牌请求
+ *      127.0.0.1，浏览器只跟 LuCI 自己的同源接口说话。内网 HTTP、外网 HTTPS
+ *      反代都能用，且不需要动反代的任何配置。
+ *   2. 浏览器直连 http://<路由器>:<端口>/api/* —— 只在页面本身是 HTTP，或反代
+ *      恰好把 /lanlog/ 同源转到本服务时可用，留给旧环境兜底。
+ *
+ * 令牌（lanlog.main.token）只允许做 GET，改别名、删除设备仍需去独立页面输密码。
  */
 
 'require view';
 'require uci';
 'require poll';
 'require fs';
+'require rpc';
 
 var REFRESH = 10;
 var EVENT_LIMIT = 15;
+
+/* rpcd 后端声明。方法是 /usr/libexec/rpcd/lanlog 里的 status。 */
+var callStatus = rpc.declare({
+	object: 'lanlog',
+	method: 'status',
+	expect: { }
+});
 
 function pad(n) {
 	return (n < 10 ? '0' : '') + n;
@@ -86,10 +98,10 @@ return view.extend({
 		var port = uci.get('lanlog', 'main', 'port') || '8765';
 		var token = uci.get('lanlog', 'main', 'token') || '';
 		var pass = uci.get('lanlog', 'main', 'password') || '';
-		/* 两种取数路径：
-		 *   PROXY  —— 同源相对路径，靠反代把 /lanlog/ 转到本服务。页面本身是
-		 *             HTTPS 时这是唯一可行的（浏览器拒绝 HTTPS 页面发 HTTP 请求）。
-		 *   direct —— 直连端口，只有在页面本身是 HTTP 时才允许。
+		/* 兜底路径（仅在 rpcd 后端不可用时才会走到）：
+		 *   PROXY  —— 同源相对路径，靠反代把 /lanlog/ 转到本服务；页面是
+		 *             HTTPS 时这是唯一可行的浏览器直连方式。
+		 *   direct —— 直连端口，只在页面本身是 HTTP 时允许。
 		 * 具体用哪个由 detect() 探测后决定，优先同源。 */
 		var PROXY = '/lanlog';
 		var direct = 'http://' + window.location.hostname + ':' + port;
@@ -166,15 +178,22 @@ return view.extend({
 			noticeEl.innerHTML = '';
 			noticeEl.appendChild(E('p', { 'class': 'alert-message warning' }, [ msg ]));
 			noticeEl.appendChild(E('p', { 'class': 'cbi-section-descr' }, [
-				'解法一：让反向代理把 ' + PROXY + '/ 转到 ' + direct + '/，nginx 在对应 server 段加一行：',
+				'正常情况下本页经 rpcd 由路由器本机取数，不受这里影响 —— 出现这条提示说明 ' +
+					'rpcd 后端没有注册上（2.1.0 起随 luci-app-lanlog 一起安装）。先试：',
+				E('br'),
+				E('code', { 'style': 'user-select:all' },
+					'/etc/init.d/rpcd restart && ubus list | grep lanlog'),
+				E('br'),
+				'仍然没有，就是包没升到 2.1.0。',
+				E('br'),
+				'临时办法：让反向代理把 ' + PROXY + '/ 转到 ' + direct + '/，nginx 在对应 server 段加一行：',
 				E('br'),
 				E('code', { 'style': 'user-select:all' },
 					'location ' + PROXY + '/ { proxy_pass ' + direct + '/; }'),
 				E('br'),
-				'解法二：反代只能做整域名映射时（如 frp），把本服务暴露成独立子域名，再设 ' +
-					'lanlog.main.weburl=https://你的子域名。',
+				'或者把本服务暴露成独立子域名，再设 lanlog.main.weburl=https://你的子域名。',
 				E('br'),
-				'两种改完都无需重启 lanlog，刷新本页即可。'
+				'这些都不用重启 lanlog，改完刷新本页即可。'
 			]));
 		}
 
@@ -248,6 +267,44 @@ return view.extend({
 			});
 		}
 
+		/* 两条取数路径共用同一套渲染。 */
+		function paint(sum, dev, ev) {
+			clearNotice();
+			renderSummary(sum || {});
+			renderDevices((dev && dev.devices) || []);
+			renderEvents((ev && ev.events) || []);
+		}
+
+		function stamp(via) {
+			footEl.textContent = '最后刷新 ' + fmtTime(Math.floor(Date.now() / 1000)) +
+				'，每 ' + REFRESH + ' 秒自动刷新，' + via +
+				'。改名与删除请在新窗口打开完整界面。';
+		}
+
+		/* 首选：rpcd 后端。取数在路由器本机完成，浏览器不直连端口，所以
+		 * HTTPS 页面（外网反代）也不会被混合内容限制挡住。 */
+		function refreshRpcd() {
+			return callStatus().then(function(res) {
+				if (!res || !res.ok) {
+					summaryEl.textContent = '';
+					if (!token)
+						showNotice('缺少只读令牌，状态页无法取数据。在路由器上执行：' +
+							'uci set lanlog.main.token="$(tr -dc A-Za-z0-9 < /dev/urandom | ' +
+							'head -c 24)" && uci commit lanlog && /etc/init.d/lanlog restart');
+					else
+						showNotice('服务在跑，但取数被拒（令牌可能已失效）。核对 ' +
+							'uci get lanlog.main.token，改过密码或令牌后需要重启服务。');
+					return;
+				}
+
+				paint(res.summary, res.devices, res.events);
+				stamp('经 rpcd 由路由器本机读取');
+			}).catch(function(e) {
+				showNotice('读取失败：' + ((e && e.message) || e) +
+					'　确认服务在跑：/etc/init.d/lanlog status');
+			});
+		}
+
 		function refresh() {
 			if (!token) {
 				showNotice('缺少只读令牌，状态页无法取数据。在路由器上执行：' +
@@ -261,12 +318,8 @@ return view.extend({
 				api('/api/devices'),
 				api('/api/events?limit=' + EVENT_LIMIT)
 			]).then(function(r) {
-				clearNotice();
-				renderSummary(r[0] || {});
-				renderDevices((r[1] && r[1].devices) || []);
-				renderEvents((r[2] && r[2].events) || []);
-				footEl.textContent = '最后刷新 ' + fmtTime(Math.floor(Date.now() / 1000)) +
-					'，每 ' + REFRESH + ' 秒自动刷新。改名与删除请在新窗口打开完整界面。';
+				paint(r[0], r[1], r[2]);
+				stamp('浏览器直连 ' + base);
 			}).catch(function(e) {
 				var msg = String((e && e.message) || e);
 
@@ -405,20 +458,34 @@ return view.extend({
 			])
 		]);
 
-		detect().then(function(found) {
-			if (!found) {
-				/* 两条路都不通：说清楚是混合内容还是服务没起，并给出反代写法 */
-				summaryEl.textContent = '';
-				showNoRoute();
-				return;
-			}
+		/* 先问 rpcd：这条路径与外网 HTTPS、反代怎么配都无关，是唯一稳的一条。
+		 * 只有 rpcd 后端不存在（例如浏览器缓存了旧版资源、或只装了旧包）时，
+		 * 才退回浏览器直连 —— 那条路在 HTTPS 页面下本来就走不通。 */
+		callStatus().then(function(res) {
+			if (!res)
+				throw new Error('rpcd: 无返回');
 
-			base = found;
-			openEl.href = base + '/';
-			refresh();
+			var p = res.port || port;
 
-			if (token)
-				poll.add(refresh, REFRESH);
+			openEl.href = (weburl || ('http://' + window.location.hostname + ':' + p)) + '/';
+			refreshRpcd();
+			poll.add(refreshRpcd, REFRESH);
+		}).catch(function() {
+			detect().then(function(found) {
+				if (!found) {
+					/* 两条路都不通：说清楚是混合内容还是服务没起，并给出反代写法 */
+					summaryEl.textContent = '';
+					showNoRoute();
+					return;
+				}
+
+				base = found;
+				openEl.href = base + '/';
+				refresh();
+
+				if (token)
+					poll.add(refresh, REFRESH);
+			});
 		});
 
 		return root;

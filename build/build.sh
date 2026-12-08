@@ -53,11 +53,18 @@ stage_luci() {
 	rm -rf "$R"
 	mkdir -p "$R/usr/share/luci/menu.d" \
 	         "$R/usr/share/rpcd/acl.d" \
+	         "$R/usr/libexec/rpcd" \
 	         "$R/www/luci-static/resources/view/lanlog"
 	cp_text "$ROOT/luci/usr/share/luci/menu.d/luci-app-lanlog.json" \
 	        "$R/usr/share/luci/menu.d/luci-app-lanlog.json"
 	cp_text "$ROOT/luci/usr/share/rpcd/acl.d/luci-app-lanlog.json" \
 	        "$R/usr/share/rpcd/acl.d/luci-app-lanlog.json"
+	# rpcd 后端：LuCI 状态页的数据由路由器本机取，浏览器不必直连端口。
+	# 必须是 0755，否则 rpcd 不会把它当成可执行插件（ubus list 里看不到 lanlog）。
+	cp_text "$ROOT/luci/usr/libexec/rpcd/lanlog" \
+	        "$R/usr/libexec/rpcd/lanlog"
+	chmod 755 "$R/usr/libexec/rpcd/lanlog"
+	[ -x "$R/usr/libexec/rpcd/lanlog" ] || die "打包目录里 rpcd 后端没有可执行位"
 	cp_text "$ROOT/luci/www/luci-static/resources/view/lanlog/status.js" \
 	        "$R/www/luci-static/resources/view/lanlog/status.js"
 }

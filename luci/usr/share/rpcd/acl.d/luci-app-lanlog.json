@@ -2,6 +2,9 @@
 	"luci-app-lanlog": {
 		"description": "Grant access to the lanlog status page and its password reset",
 		"read": {
+			"ubus": {
+				"lanlog": [ "status" ]
+			},
 			"uci": [ "lanlog" ]
 		},
 		"write": {

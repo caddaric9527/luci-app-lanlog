@@ -1,10 +1,12 @@
 #!/bin/sh
-# luci-app-lanlog 安装后：清 LuCI 索引缓存，让「状态 → 设备记录」立刻出现。
+# luci-app-lanlog 安装后：清 LuCI 缓存并重启 rpcd，让「状态 → 设备记录」立刻可用。
+# rpcd 只在启动时扫 /usr/libexec/rpcd，新装的 lanlog 后端必须重启才会出现在
+# ubus list 里（reload 对 rpcd 不起作用）。会话文件在 /tmp/rpcd，重启不掉登录态。
 if [ -z "${IPKG_INSTROOT:-}" ]; then
 	rm -f /tmp/luci-indexcache* 2>/dev/null || true
 	rm -rf /tmp/luci-modulecache 2>/dev/null || true
 	if [ -x /etc/init.d/rpcd ]; then
-		/etc/init.d/rpcd reload >/dev/null 2>&1 || true
+		/etc/init.d/rpcd restart >/dev/null 2>&1 || true
 	fi
 fi
 exit 0

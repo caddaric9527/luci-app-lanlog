@@ -53,7 +53,7 @@
 
 ```sh
 wget -O /tmp/lanlog.run \
-  https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-2.0.1.run
+  https://github.com/caddaric9527/luci-app-lanlog/releases/latest/download/lanlog-2.1.0.run
 sh /tmp/lanlog.run
 ```
 
@@ -73,10 +73,10 @@ sh /tmp/lanlog.run
 
 ```sh
 # OpenWrt 24.10 及更早（opkg）
-opkg install lanlog_2.0.1_all.ipk luci-app-lanlog_2.0.1_all.ipk
+opkg install lanlog_2.1.0_all.ipk luci-app-lanlog_2.1.0_all.ipk
 
 # OpenWrt 25.12+（apk-tools 3，未签名包需 --allow-untrusted）
-apk add --allow-untrusted lanlog-2.0.1-r1.apk luci-app-lanlog-2.0.1-r1.apk
+apk add --allow-untrusted lanlog-2.1.0-r1.apk luci-app-lanlog-2.1.0-r1.apk
 ```
 
 | 包 | 内容 | 依赖 |
@@ -109,10 +109,10 @@ curl -fsSL $GET | sh -s -- --mock                     # 模拟数据预览界面
 
 装了 `luci-app-lanlog` 后，**状态 → 设备记录** 会用原生表格列出概览、设备清单和最近事件 —— 纯文字渲染，不是 iframe，登录 LuCI 点开就能看，不会再弹一次密码框。
 
-- 取数走 HTTP 接口，凭据是 UCI 里的只读令牌 `lanlog.main.token`（自动生成，**只放行 GET**）；每 10 秒刷新，端口实时读 UCI
+- 取数经 **rpcd 后端**在本机完成（`/usr/libexec/rpcd/lanlog`），凭据是 UCI 里的只读令牌 `lanlog.main.token`（自动生成，**只放行 GET**）；每 10 秒刷新，端口实时读 UCI
+- 浏览器不直连服务端口，所以**外网用 HTTPS 域名访问 LuCI 也能正常显示**，不用给反代加路径转发
 - 改名、删除设备这类写操作仍要去独立页面：底部「在新窗口打开完整界面」旁边**直接标出访问密码**，不用 SSH 上去查
 - 密码旁的「重置密码」按钮会生成 16 位随机密码、写入 UCI 并重启服务，新密码立即显示；等价命令 `/etc/init.d/lanlog reset_password`。LuCI 侧只被授权执行这一条命令
-- LuCI 走 HTTPS 时浏览器不允许页面读 http 接口，会提示改用 http 或直接开独立页面
 
 ### 卸载
 
@@ -150,7 +150,7 @@ sh uninstall.sh -p                   # 连数据一起删
 | `lanlog.main.offline_grace` | `60` | 离线判定宽限（秒），避免漫游抖动误判 |
 | `lanlog.main.password` | 随机 | 访问密码，留空则关闭认证；**不要含空格**（服务脚本按空格分词） |
 | `lanlog.main.token` | 随机 | 只读令牌，供 LuCI 取数；留空则状态页无数据 |
-| `lanlog.main.weburl` | 空 | 完整界面的外部 HTTPS 地址，仅独立子域名反代时需要，见[HTTPS 反向代理](#https-反向代理) |
+| `lanlog.main.weburl` | 空 | 完整界面的外部地址，只影响状态页里「在新窗口打开」的链接，见[反向代理](#反向代理外网访问) |
 | `lanlog.main.mock` | `0` | `1` = 模拟数据 |
 | `lanlog.main.python` | `/usr/bin/python3` | 解释器路径，失效时回退 PATH 中的 `python3` |
 
@@ -230,53 +230,69 @@ uci set lanlog.main.token="$(tr -dc A-Za-z0-9 < /dev/urandom | head -c 24)"
 uci commit lanlog && /etc/init.d/lanlog restart
 ```
 
-## HTTPS 反向代理
+## 反向代理（外网访问）
 
-用 HTTPS 域名访问 LuCI 时，浏览器会拦住页面去取 `http://<路由器>:8765` 的请求（混合内容限制），状态页因此读不到数据。这不是代码能绕过的，必须让接口也走 HTTPS。
+### LuCI 状态页：不用改反代
 
-状态页会自动探测三条路，按顺序取第一条通的：
+状态页的数据由 **rpcd 后端**（`/usr/libexec/rpcd/lanlog`）在路由器本机取：它用 UCI 里的只读令牌请求 `127.0.0.1:8765`，浏览器只跟 LuCI 自己的同源接口通信。所以无论你是内网 HTTP、外网 HTTPS 反代，还是整域名映射，**都不用额外配置**，也不会被混合内容限制挡住。
 
-| 顺序 | 地址 | 适用 |
-|---|---|---|
-| 1 | `lanlog.main.weburl` | 本服务被暴露成独立 HTTPS 子域名 |
-| 2 | 同源 `/lanlog/` | 反代挂在 LuCI 同域名的子路径下（推荐） |
-| 3 | `http://<当前主机名>:8765` | 页面本身是 HTTP 时直连 |
+出问题先确认后端注册上了：
 
-**推荐做法：同源子路径。** 在反代上加一条转发即可，服务端无需改配置：
+```sh
+ubus list | grep lanlog      # 正常应输出 lanlog
+/etc/init.d/rpcd restart     # 没有就重启（rpcd 只在启动时扫插件目录）
+```
+
+### 独立界面：反代到端口即可
+
+独立界面是普通 HTTP 服务，反代写法和别的服务一样，把域名/端口指到 `8765` 就行：
 
 ```nginx
-# nginx：proxy_pass 末尾的斜杠会剥掉 /lanlog 前缀
-location /lanlog/ {
-    proxy_pass http://192.168.1.1:8765/;   # 换成你的路由器地址
-    proxy_set_header Host $host;
+server {
+    listen 443 ssl;
+    server_name lanlog.example.com;
+
+    location / {
+        proxy_pass http://192.168.1.1:8765;   # 换成你的路由器地址
+        proxy_set_header Host $host;
+    }
 }
 ```
 
 ```caddy
 # Caddy
-handle_path /lanlog/* {
+lanlog.example.com {
     reverse_proxy 192.168.1.1:8765
 }
 ```
 
-Cloudflare Tunnel 的 `ingress` 里按 `path: /lanlog/*` 匹配，路径前缀会原样传给上游 —— 本服务自己会剥掉 `/lanlog`，所以不用额外 rewrite。
+在路由器上用 Lucky、Nginx Proxy Manager 之类做反代同理：**域名 → `http://<路由器>:8765`**，根路径，不加前缀。
 
-**反代只能整域名映射时**（frp、纯端口映射），把服务暴露成独立子域名，再告诉状态页去哪取数：
+想让状态页底部的「在新窗口打开完整界面」直接跳到这个域名，再填一下 `weburl`（不填则指向局域网地址）：
 
 ```sh
-uci set lanlog.main.weburl='https://lanlog.example.com'   # 换成你的子域名
+uci set lanlog.main.weburl='https://lanlog.example.com'
 uci commit lanlog
 ```
 
-不用重启服务，刷新状态页生效。此路径是跨源请求，靠服务端的 CORS 头放行，只用只读令牌，不带 Cookie。
+不用重启服务，刷新状态页生效。
 
-改完验证一下（把地址换成你的域名）：
+### 兼容旧式同源子路径
+
+仍然可以把服务挂在 LuCI 同域名的子路径下（2.0.x 的写法，现在一般不需要）——服务端认 `/lanlog` 前缀，反代原样转发或剥掉前缀都能用：
+
+```nginx
+location /lanlog/ {
+    proxy_pass http://192.168.1.1:8765/;   # 末尾斜杠会剥掉前缀
+    proxy_set_header Host $host;
+}
+```
+
+验证一下（把地址换成你的域名）：
 
 ```sh
 curl -s -o /dev/null -w '%{http_code}\n' https://wrt.example.com/lanlog/api/health   # 200
 ```
-
-`/lanlog` 少了尾斜杠会自动 302 到 `/lanlog/`，因为页面里的 `api/...` 是相对路径。
 
 ## HTTP API
 
@@ -423,7 +439,7 @@ lanlog/
 发布由 GitHub Actions 自动完成，不要手动传附件。
 
 ```sh
-VER=2.0.1                                                  # 改成要发的版本号
+VER=2.1.0                                                  # 改成要发的版本号
 sed -i "s/^VERSION = \".*\"/VERSION = \"$VER\"/" lanlog.py   # 唯一需要手改的地方
 git commit -am "chore(release): v$VER" && git push origin main
 
