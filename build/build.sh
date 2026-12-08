@@ -106,6 +106,8 @@ build_apk() {
 	printf '/etc/config/lanlog\n' > "$STAGE/apk-lanlog/lib/apk/packages/lanlog.conffiles"
 	stage_luci "$STAGE/apk-luci"
 
+	# post-install 只在全新安装时跑，升级走 post-upgrade —— 两个都挂同一个脚本，
+	# 否则 apk upgrade 后服务不会重启，跑的还是内存里的旧代码（2.1.1 踩过）。
 	apk mkpkg \
 		--info "name:lanlog" \
 		--info "version:${VERSION}-${REL}" \
@@ -117,6 +119,7 @@ build_apk() {
 		--info "maintainer:caddaric <https://github.com/caddaric9527>" \
 		--info "depends:python3-light python3-sqlite3 python3-email python3-urllib" \
 		--script "post-install:$SCRIPTS/lanlog.postinst" \
+		--script "post-upgrade:$SCRIPTS/lanlog.postinst" \
 		--script "pre-deinstall:$SCRIPTS/lanlog.prerm" \
 		--files "$STAGE/apk-lanlog" \
 		--output "$DIST/lanlog-${VERSION}-${REL}.apk"
@@ -132,6 +135,7 @@ build_apk() {
 		--info "maintainer:caddaric <https://github.com/caddaric9527>" \
 		--info "depends:luci-base lanlog" \
 		--script "post-install:$SCRIPTS/luci.postinst" \
+		--script "post-upgrade:$SCRIPTS/luci.postinst" \
 		--script "pre-deinstall:$SCRIPTS/luci.prerm" \
 		--files "$STAGE/apk-luci" \
 		--output "$DIST/luci-app-lanlog-${VERSION}-${REL}.apk"
